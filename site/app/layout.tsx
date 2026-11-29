@@ -14,7 +14,17 @@ export const metadata: Metadata = {
   creator: NAME,
   publisher: NAME,
   category: "technology",
-  icons: { icon: "/favicon.svg", apple: "/apple-touch-icon.png" },
+  // Google wants a favicon in multiples of 48 px; /favicon.ico covers crawlers that only ask for that.
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "16x16 32x32 48x48" },
+      { url: "/favicon.svg", type: "image/svg+xml" },
+      { url: "/favicon-96.png", sizes: "96x96", type: "image/png" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
+  manifest: "/manifest.webmanifest",
   openGraph: { siteName: NAME, type: "website", locale: "en_US", images: [{ url: "/og.png", width: 1280, height: 440, alt: NAME }] },
   twitter: { card: "summary_large_image", images: ["/og.png"] },
   robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 } },

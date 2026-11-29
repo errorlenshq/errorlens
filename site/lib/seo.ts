@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 
 export const SITE = "https://errorlens.io";
 export const NAME = "ErrorLens";
+// Other names people use for the site; Google picks the site name shown above results from these.
+export const ALT_NAMES = ["ErrorLens.io", "ErrorLens error tracking"];
 export const TAGLINE = "Open-source error tracking, performance monitoring and logs";
 export const SAME_AS = [
   "https://github.com/errorlenshq",
@@ -31,8 +33,9 @@ export const organization = (): Json => ({
   "@type": "Organization",
   "@id": `${SITE}/#organization`,
   name: NAME,
-  url: SITE,
-  logo: { "@type": "ImageObject", url: abs("/apple-touch-icon.png"), width: 180, height: 180 },
+  alternateName: ALT_NAMES,
+  url: `${SITE}/`,
+  logo: { "@type": "ImageObject", url: abs("/logo.png"), width: 512, height: 512 },
   sameAs: SAME_AS,
   email: "hello@errorlens.io",
 });
@@ -40,8 +43,10 @@ export const organization = (): Json => ({
 export const website = (): Json => ({
   "@type": "WebSite",
   "@id": `${SITE}/#website`,
-  url: SITE,
+  // Must be the home page's canonical URL exactly (with the slash), or Google ignores the site name.
+  url: `${SITE}/`,
   name: NAME,
+  alternateName: ALT_NAMES,
   description: TAGLINE,
   publisher: { "@id": `${SITE}/#organization` },
   inLanguage: "en",
