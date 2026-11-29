@@ -202,6 +202,7 @@ func serve(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger, 
 		worker.Handle(alert.DeliverJob, alerts.Deliver)
 		registerExtraJobs(worker, d, log, cfg)
 		bg(worker.Run)
+		bg(func(ctx context.Context) { process.RunFlusher(ctx, d, log, time.Second) })
 		bg(func(ctx context.Context) { retention.Run(ctx, d, log) })
 		bg(func(ctx context.Context) { runSchedulers(ctx, d, log, cfg) })
 		log.Info("background worker started")

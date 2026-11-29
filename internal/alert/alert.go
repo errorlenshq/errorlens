@@ -167,7 +167,8 @@ func (e *Engine) Evaluate(ctx context.Context, j queue.Job) error {
 		var title, culprit, level, status, projectSlug, orgSlug string
 		var count int64
 		if err := tx.QueryRow(ctx, `
-			SELECT i.title, i.culprit, i.level, i.status, i.times_seen, p.slug, o.slug
+			SELECT i.title, i.culprit, i.level, i.status,
+			       i.times_seen + (SELECT count(*) FROM issue_pending q WHERE q.issue_id = i.id), p.slug, o.slug
 			FROM issues i JOIN projects p ON p.id = i.project_id JOIN organizations o ON o.id = i.org_id
 			WHERE i.id = $1`, p.IssueID).Scan(&title, &culprit, &level, &status, &count, &projectSlug, &orgSlug); err != nil {
 			return err

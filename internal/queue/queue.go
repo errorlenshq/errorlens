@@ -40,7 +40,8 @@ func Enqueue(ctx context.Context, q Querier, kind string, payload any, runAt tim
 	if err != nil {
 		return 0, err
 	}
-	// jsonb can't hold U+0000; logs and spans from OTLP protobuf can carry raw NULs.
+	// Jobs end up in jsonb columns (events, logs, spans), which can't hold U+0000; logs and spans from
+	// OTLP protobuf can carry raw NULs.
 	body = jsonsafe.NoNUL(body)
 	var at *time.Time
 	if !runAt.IsZero() {

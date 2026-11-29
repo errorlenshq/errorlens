@@ -131,7 +131,7 @@ func TestEnvelopeToIssue(t *testing.T) {
 
 	// Before processing, the queued job must already be scrubbed.
 	var queued string
-	f.db.Pool.QueryRow(context.Background(), `SELECT payload::text FROM jobs`).Scan(&queued)
+	f.db.Pool.QueryRow(context.Background(), `SELECT convert_from(payload, 'UTF8') FROM jobs`).Scan(&queued)
 	for _, secret := range []string{"supersecrettoken123", "hunter2hunter2", "203.0.113.9"} {
 		if strings.Contains(queued, secret) {
 			t.Fatalf("secret %q reached the job queue: %s", secret, queued)

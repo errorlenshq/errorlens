@@ -355,10 +355,19 @@ errorlens/
   - 500 events/s for 5 minutes: every event accepted (148,930 / 148,930) and stored, but processing ran at
     ~330/s while ingest competed for Postgres CPU; the backlog peaked at 41k and cleared 45 s after the load
     stopped (~900/s). p99 rose to 243 ms. 300 events/s: p99 50 ms.
-- [ ] Reach 500 events/s sustained: Postgres (2 vCPU) is the limit. Each event rewrites its issue row, which has
-  9 indexes and indexed counters (`times_seen`, `last_seen`), so no update is HOT; hot issues pile up tens of
-  thousands of dead versions between autovacuum visits (once a minute). Next: buffer issue counters (e.g. via
-  `issue_counts`, which updates HOT) and fold them into `issues` every few seconds; claim jobs in larger batches.
+- [x] Reach 500 events/s sustained (2026-11-30). Two changes, each measured on the same stack:
+  - Events no longer update their issue row (9 indexes, indexed counters, never HOT: busy issues piled up
+    tens of thousands of dead versions). Each event appends a row to `issue_pending` (no key, no index, so
+    inserts never wait on each other); a worker folds it into `issues` every second. The API adds the
+    buffered events on read, so counts stay exact. Regressions still update the issue directly.
+  - Job payloads are stored as bytes, not jsonb: Postgres no longer parses every ingested event and renders
+    it back on claim. Per-event processing statement 2.8 ms → 1.4 ms; job insert 0.35 → 0.2 ms.
+  - Tried and dropped: per-statement custom plans (to prune event partitions) halved throughput.
+  - Result, 5 minutes at 500 events/s: backlog never above 188, empty when the load stopped; 149,711 of
+    149,711 events stored; ingest p50 7.5 ms, p95 22 ms, **p99 53 ms**; ErrorLens 34–38 MB. Before: backlog
+    peaked at 41k, p99 243 ms. Drain-only: 520–540 events/s (v1.1.0: ~500).
+  - Postgres (2 vCPU) is still the busy side; p99 is a few ms over the 50 ms target on this rig (Docker
+    Desktop on macOS, slow fsync).
 - [ ] Prometheus `/metrics` (local only), scheduled backups to S3-compatible storage, `errorlens.yaml`.
 
 ### Not done / needs the owner

@@ -33,8 +33,16 @@ type Issue struct {
 	Trend        []int64    `json:"trend"` // events per hour, last 24h, oldest first
 }
 
-const issueColumns = `i.id, p.slug, i.title, i.culprit, i.level, i.platform, i.status, i.first_seen,
-	i.last_seen, i.times_seen, i.first_release, i.last_release, i.regressed_at`
+// issueColumns add the events still in the counter buffer (issue_pending, folded into issues every second),
+// so counts and first/last seen are exact; use them with issueFrom. Sorting uses the stored columns.
+const issueColumns = `i.id, p.slug, i.title, i.culprit, i.level, i.platform, i.status,
+	LEAST(i.first_seen, q.first_seen), GREATEST(i.last_seen, q.last_seen), i.times_seen + COALESCE(q.n, 0),
+	i.first_release, i.last_release, i.regressed_at`
+
+const issueFrom = `issues i JOIN projects p ON p.id = i.project_id LEFT JOIN (` + pendingCounts + `) q ON q.issue_id = i.id`
+
+const pendingCounts = `SELECT issue_id, count(*) AS n, min(seen_at) AS first_seen, max(seen_at) AS last_seen
+	FROM issue_pending GROUP BY issue_id`
 
 func scanIssue(row pgx.Row, is *Issue) error {
 	return row.Scan(&is.ID, &is.ProjectSlug, &is.Title, &is.Culprit, &is.Level, &is.Platform, &is.Status,
@@ -103,7 +111,7 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		rows, err := tx.Query(r.Context(), `SELECT `+issueColumns+`
-			FROM issues i JOIN projects p ON p.id = i.project_id
+			FROM `+issueFrom+`
 			WHERE `+cond+` ORDER BY `+order+`, i.id DESC
 			LIMIT `+strconv.Itoa(limit)+` OFFSET `+strconv.Itoa(offset), args...)
 		if err != nil {
@@ -208,7 +216,7 @@ func (s *Server) getIssue(w http.ResponseWriter, r *http.Request) {
 	var tags []tagSummary
 	err := s.db.InScope(r.Context(), scope(r), func(tx pgx.Tx) error {
 		if err := scanIssue(tx.QueryRow(r.Context(), `SELECT `+issueColumns+`
-			FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.id = $1`, id), &is); err != nil {
+			FROM `+issueFrom+` WHERE i.id = $1`, id), &is); err != nil {
 			return err
 		}
 		list := []Issue{is}
