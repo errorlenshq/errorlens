@@ -71,6 +71,10 @@ func (f *fixture) drain(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !worked {
+			// fold the buffered issue counters in, as the server's flusher does every second
+			if _, err := process.FlushPending(context.Background(), f.db); err != nil {
+				t.Fatal(err)
+			}
 			return
 		}
 	}

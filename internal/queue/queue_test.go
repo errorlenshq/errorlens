@@ -32,7 +32,7 @@ func TestEnqueueRunDelete(t *testing.T) {
 	if err != nil || !worked {
 		t.Fatalf("worked=%v err=%v", worked, err)
 	}
-	if got != `{"to": "world"}` {
+	if got != `{"to":"world"}` { // the exact bytes that were queued
 		t.Fatalf("payload = %s", got)
 	}
 	var n int

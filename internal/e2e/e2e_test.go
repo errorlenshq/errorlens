@@ -290,7 +290,8 @@ func TestNULBytesAreStored(t *testing.T) {
 	a := newApp(t, false)
 	key, seq := a.bootstrap("node")
 	nul, repl := `\u`+"0000", string(rune(0xFFFD))
-	auth := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + key}
+	// X-ErrorLens-Key is accepted by the envelope and the OTLP endpoints alike.
+	auth := map[string]string{"Content-Type": "application/json", "X-ErrorLens-Key": key}
 
 	ev := `{"message":"a` + nul + `b","release":"r` + nul + `","tags":{"k` + nul + `":"v` + nul + `"},` +
 		`"exception":{"values":[{"type":"Ty` + nul + `pe","value":"x","stacktrace":{"frames":[{"abs_path":"https://x/a` + nul + `.js","filename":"/%00.js","lineno":1}]}}]}}`
