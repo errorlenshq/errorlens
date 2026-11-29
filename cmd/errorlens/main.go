@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/errorlenshq/errorlens/internal/mail"
 	"log/slog"
 	"net"
 	"net/http"
@@ -162,6 +163,13 @@ const (
 )
 
 func serve(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger, role string) error {
+	mailer, err := mail.New(cfg)
+	if err != nil {
+		return fmt.Errorf("email settings: %w", err)
+	}
+	if mailer == nil {
+		log.Info("email is not configured: invitations show a link to share, password resets need an administrator")
+	}
 	masterKey, err := crypto.ParseMasterKey(cfg.EncryptionKey)
 	if err != nil {
 		return err
@@ -192,7 +200,7 @@ func serve(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger, 
 		alerts := &alert.Engine{
 			DB:     d,
 			Log:    log,
-			Sender: &notify.Sender{HTTP: notify.NewHTTPClient(cfg.AllowPrivateWebhooks), SMTP: cfg.SMTP},
+			Sender: &notify.Sender{HTTP: notify.NewHTTPClient(cfg.AllowPrivateWebhooks), Mail: mailer},
 			OrgURL: cfg.OrgURL,
 		}
 		worker.Handle(process.JobKind, (&process.Processor{
@@ -200,7 +208,7 @@ func serve(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger, 
 		}).Handle)
 		worker.Handle(alert.EvaluateJob, alerts.Evaluate)
 		worker.Handle(alert.DeliverJob, alerts.Deliver)
-		registerExtraJobs(worker, d, log, cfg)
+		registerExtraJobs(worker, d, log, cfg, mailer)
 		bg(worker.Run)
 		bg(func(ctx context.Context) { process.RunFlusher(ctx, d, log, time.Second) })
 		bg(func(ctx context.Context) { retention.Run(ctx, d, log) })
@@ -216,7 +224,7 @@ func serve(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger, 
 	}
 
 	meter := usage.NewMeter(d, log)
-	srvAPI := api.New(cfg, d, log, web.FS()).WithKeyring(keyring).WithBilling(stripe).WithOIDC(oidcCfg)
+	srvAPI := api.New(cfg, d, log, web.FS()).WithKeyring(keyring).WithBilling(stripe).WithOIDC(oidcCfg).WithMailer(mailer)
 	srvAPI.Ingest().Meter = meter
 	registerExtraIngest(srvAPI, d, log, cfg)
 	bg(meter.Run)

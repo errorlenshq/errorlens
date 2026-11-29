@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/errorlenshq/errorlens/internal/mail"
 	"log/slog"
 
 	"github.com/errorlenshq/errorlens/internal/api"
@@ -18,11 +19,11 @@ func monitorService(d *db.DB, log *slog.Logger, cfg *config.Config) *monitor.Ser
 }
 
 // registerExtraJobs wires performance and monitor background jobs.
-func registerExtraJobs(w *queue.Worker, d *db.DB, log *slog.Logger, cfg *config.Config) {
+func registerExtraJobs(w *queue.Worker, d *db.DB, log *slog.Logger, cfg *config.Config, mailer mail.Mailer) {
 	m := monitorService(d, log, cfg)
 	w.Handle(perf.JobKind, perf.Store(d))
 	w.Handle(monitor.UptimeJob, m.CheckUptime)
-	w.Handle(monitor.NotifyJob, m.Notify(&notify.Sender{HTTP: notify.NewHTTPClient(cfg.AllowPrivateWebhooks), SMTP: cfg.SMTP}))
+	w.Handle(monitor.NotifyJob, m.Notify(&notify.Sender{HTTP: notify.NewHTTPClient(cfg.AllowPrivateWebhooks), Mail: mailer}))
 }
 
 // registerExtraIngest wires cron check-ins into ingestion.

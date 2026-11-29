@@ -30,6 +30,12 @@ func newEnv(t *testing.T) (*httptest.Server, func() *client) {
 // newEnvWith starts the API with extra environment settings.
 func newEnvWith(t *testing.T, extra map[string]string) (*httptest.Server, func() *client) {
 	t.Helper()
+	return newEnvOpts(t, extra, nil)
+}
+
+// newEnvOpts also lets the test adjust the server (e.g. attach a mailer) before it starts serving.
+func newEnvOpts(t *testing.T, extra map[string]string, adjust func(*api.Server)) (*httptest.Server, func() *client) {
+	t.Helper()
 	d := testutil.NewDB(t)
 	srv := httptest.NewUnstartedServer(nil)
 	srv.Start()
@@ -43,7 +49,11 @@ func newEnvWith(t *testing.T, extra map[string]string) (*httptest.Server, func()
 		t.Fatal(err)
 	}
 	ui := fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}}
-	srv.Config.Handler = api.New(cfg, d, slog.New(slog.NewTextHandler(io.Discard, nil)), ui).Handler()
+	server := api.New(cfg, d, slog.New(slog.NewTextHandler(io.Discard, nil)), ui)
+	if adjust != nil {
+		adjust(server)
+	}
+	srv.Config.Handler = server.Handler()
 	return srv, func() *client {
 		jar, _ := cookiejar.New(nil)
 		return &client{t: t, base: srv.URL, http: &http.Client{Jar: jar}}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/errorlenshq/errorlens/internal/mail"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -39,6 +40,7 @@ type Server struct {
 	loginByIP    *auth.Limiter
 	loginByEmail *auth.Limiter
 	sender       *notify.Sender
+	mailer       mail.Mailer // nil: email is not configured
 	ingest       *ingest.Handler
 	keyring      *crypto.Keyring
 	billing      *billing.Stripe
@@ -47,6 +49,13 @@ type Server struct {
 
 // WithKeyring enables reading encrypted event payloads.
 func (s *Server) WithKeyring(k *crypto.Keyring) *Server { s.keyring = k; return s }
+
+// WithMailer sets how the server sends email (invitations, confirmations, password resets, email alerts).
+func (s *Server) WithMailer(m mail.Mailer) *Server {
+	s.mailer = m
+	s.sender.Mail = m
+	return s
+}
 
 // Ingest exposes the ingest handler so other features can register item types.
 func (s *Server) Ingest() *ingest.Handler { return s.ingest }
@@ -60,7 +69,7 @@ func New(cfg *config.Config, d *db.DB, log *slog.Logger, ui fs.FS) *Server {
 		ui:           ui,
 		loginByIP:    auth.NewLimiter(2*time.Second, 30),
 		loginByEmail: auth.NewLimiter(30*time.Second, 10),
-		sender:       &notify.Sender{HTTP: notify.NewHTTPClient(cfg.AllowPrivateWebhooks), SMTP: cfg.SMTP},
+		sender:       &notify.Sender{HTTP: notify.NewHTTPClient(cfg.AllowPrivateWebhooks)},
 		ingest:       ingest.NewHandler(d, log),
 	}
 }

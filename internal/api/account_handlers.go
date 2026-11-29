@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"github.com/errorlenshq/errorlens/internal/mail"
 	"net/http"
 	"slices"
 	"strconv"
@@ -87,7 +88,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	verified := s.cfg.SMTP.Host == "" // without email we cannot verify; trust the address
+	verified := s.mailer == nil // without email we cannot verify; trust the address
 	userID := uuid.New()
 	ctx := r.Context()
 	err = s.db.System(ctx, func(tx pgx.Tx) error {
@@ -208,14 +209,18 @@ func (s *Server) sendVerification(ctx context.Context, userID uuid.UUID, email s
 		return
 	}
 	link := s.cfg.PublicURL.String() + "/verify-email/" + tok
-	if err := s.sender.SendMail([]string{email}, "Confirm your ErrorLens email", "Confirm your email address:\n"+link+"\n\nThe link is valid for 48 hours."); err != nil {
+	if s.mailer == nil {
+		return
+	}
+	if err := s.mailer.Send(ctx, mail.Message{To: []string{email}, Subject: "Confirm your ErrorLens email",
+		Text: "Confirm your email address:\n" + link + "\n\nThe link is valid for 48 hours."}); err != nil {
 		s.log.Warn("verification email failed", "err", err)
 	}
 }
 
 func (s *Server) resendVerification(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r.Context())
-	if s.cfg.SMTP.Host == "" {
+	if s.mailer == nil {
 		writeError(w, http.StatusBadRequest, "email is not configured on this server")
 		return
 	}
@@ -248,7 +253,7 @@ func (s *Server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if s.cfg.SMTP.Host == "" {
+	if s.mailer == nil {
 		writeError(w, http.StatusBadRequest, "email is not configured on this server; ask an administrator to reset your password")
 		return
 	}
@@ -261,7 +266,15 @@ func (s *Server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 	if err := s.db.Pool.QueryRow(r.Context(), `SELECT id FROM users WHERE lower(email) = $1`, email).Scan(&userID); err == nil {
 		if tok, err := s.newUserToken(r.Context(), userID, "reset_password", time.Hour); err == nil {
 			link := s.cfg.PublicURL.String() + "/reset-password/" + tok
-			_ = s.sender.SendMail([]string{email}, "Reset your ErrorLens password", "Reset your password (valid for 1 hour):\n"+link+"\n\nIf you didn't ask for this, ignore this email.")
+			// Sent in the background: a reply that waits for the mail server would take longer for accounts
+			// that exist, telling anyone which addresses have one.
+			go func() {
+				ctx := context.WithoutCancel(r.Context())
+				if err := s.mailer.Send(ctx, mail.Message{To: []string{email}, Subject: "Reset your ErrorLens password",
+					Text: "Reset your password (valid for 1 hour):\n" + link + "\n\nIf you didn't ask for this, ignore this email."}); err != nil {
+					s.log.Warn("password reset email failed", "err", err)
+				}
+			}()
 		}
 	}
 	// Same response whether or not the account exists.

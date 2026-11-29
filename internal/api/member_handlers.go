@@ -13,6 +13,7 @@ import (
 	"github.com/errorlenshq/errorlens/internal/audit"
 	"github.com/errorlenshq/errorlens/internal/auth"
 	"github.com/errorlenshq/errorlens/internal/db"
+	"github.com/errorlenshq/errorlens/internal/mail"
 )
 
 // Member of an organization.
@@ -66,8 +67,15 @@ func (s *Server) listMembers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"members": members, "invitations": invites})
 }
 
-// invite adds an existing user directly, or creates an invitation link for a
-// new address (emailed when SMTP is configured, otherwise shown to the admin).
+// invite sends an invitation that the invitee accepts, whether or not they already have an account.
+//
+// Two rules keep this safe on a server shared by many organizations:
+//   - Existing accounts are never added directly. An admin could otherwise pull any user into their
+//     organization, and "added" vs "invited" would tell them which addresses have accounts.
+//   - The link goes only to the invited address. Whoever holds it can create the account for that address,
+//     so handing it to the inviter would let them take over the address: create the account themselves and
+//     later be added, with that account, to the organization that invites the real person. The link is shown
+//     to the inviter only on a self-hosted server whose email is off or failed, so they can pass it on.
 func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Email string `json:"email"`
@@ -91,25 +99,19 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "only owners can add owners")
 		return
 	}
+	if s.mailer == nil && s.hosted() {
+		writeError(w, http.StatusServiceUnavailable, "invitations can't be sent right now: email is not configured")
+		return
+	}
 
-	var existing uuid.UUID
-	err := s.db.Pool.QueryRow(ctx, `SELECT id FROM users WHERE lower(email) = $1`, email).Scan(&existing)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	var member bool
+	if err := s.db.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
+		WHERE m.org_id = $1 AND lower(u.email) = $2)`, org.ID, email).Scan(&member); err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	if existing != uuid.Nil {
-		err := s.db.InScope(ctx, scope(r), func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)`, org.ID, existing, req.Role); err != nil {
-				return err
-			}
-			return audit.Record(ctx, tx, audit.Entry{OrgID: org.ID, ActorID: userFrom(ctx).ID, Action: "member.add", Target: email, IP: clientIP(r)})
-		})
-		if db.IsUniqueViolation(err) {
-			writeError(w, http.StatusConflict, "already a member")
-			return
-		}
-		s.finish(w, r, err, map[string]any{"added": true})
+	if member {
+		writeError(w, http.StatusConflict, "already a member")
 		return
 	}
 
@@ -133,16 +135,27 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	link := s.cfg.PublicURL.String() + "/invite/" + token
-	emailed := false
-	if s.cfg.SMTP.Host != "" {
-		body := userFrom(ctx).Email + " invited you to the " + org.Name + " organization on ErrorLens.\n\nAccept the invitation (valid for 7 days):\n" + link + "\n"
-		if err := s.sender.SendMail([]string{email}, "You're invited to "+org.Name+" on ErrorLens", body); err != nil {
-			s.log.Warn("invite email failed", "err", err)
-		} else {
-			emailed = true
+	if s.mailer != nil {
+		inviter := userFrom(ctx)
+		who := inviter.Email
+		if inviter.Name != "" {
+			who = inviter.Name + " (" + inviter.Email + ")"
+		}
+		err := s.mailer.Send(ctx, mail.Message{To: []string{email}, Subject: "You're invited to " + org.Name + " on ErrorLens",
+			Text: who + " invited you to the " + org.Name + " organization on ErrorLens as " + req.Role + ".\n\n" +
+				"Accept the invitation (valid for 7 days):\n" + link + "\n\nIf you weren't expecting this, ignore this email."})
+		if err == nil {
+			writeJSON(w, http.StatusCreated, map[string]any{"invited": true, "emailed": true})
+			return
+		}
+		s.log.Warn("invite email failed", "err", err)
+		if s.hosted() {
+			writeError(w, http.StatusBadGateway, "the invitation email couldn't be sent; try again in a few minutes")
+			return
 		}
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"invited": true, "emailed": emailed, "link": link})
+	// Self-hosted, email off or failing: the admin passes the link on.
+	writeJSON(w, http.StatusCreated, map[string]any{"invited": true, "emailed": false, "link": link})
 }
 
 func (s *Server) revokeInvite(w http.ResponseWriter, r *http.Request) {

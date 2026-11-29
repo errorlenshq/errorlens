@@ -11,11 +11,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/smtp"
 	"strings"
 	"time"
 
-	"github.com/errorlenshq/errorlens/internal/config"
+	"github.com/errorlenshq/errorlens/internal/mail"
 )
 
 // Message is a rendered alert.
@@ -51,11 +50,11 @@ type ChannelConfig struct {
 // Sender delivers messages.
 type Sender struct {
 	HTTP *http.Client
-	SMTP config.SMTP
+	Mail mail.Mailer // nil: email is not configured
 }
 
-// ErrEmailDisabled is returned when SMTP is not configured.
-var ErrEmailDisabled = errors.New("email is not configured on this server (set ERRORLENS_SMTP_HOST)")
+// ErrEmailDisabled is returned for email channels when no email provider is configured.
+var ErrEmailDisabled = errors.New("email is not configured on this server (see the email settings in the configuration docs)")
 
 func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
 
@@ -80,13 +79,13 @@ func (s *Sender) Send(ctx context.Context, ch Channel, m Message) error {
 		body, _ := json.Marshal(map[string]any{"content": clip(content, 1900), "allowed_mentions": map[string]any{"parse": []string{}}})
 		return post(ctx, s.HTTP, ch.Config.URL, "application/json", body, nil)
 	case "email":
-		return s.email(ch.Config.Emails, m)
+		return s.email(ctx, ch.Config.Emails, m)
 	}
 	return fmt.Errorf("unknown channel kind %q", ch.Kind)
 }
 
-func (s *Sender) email(to []string, m Message) error {
-	if s.SMTP.Host == "" {
+func (s *Sender) email(ctx context.Context, to []string, m Message) error {
+	if s.Mail == nil {
 		return ErrEmailDisabled
 	}
 	if len(to) == 0 {
@@ -94,36 +93,7 @@ func (s *Sender) email(to []string, m Message) error {
 	}
 	body := fmt.Sprintf("%s in %s\n\n%s\n%s\n\nLevel: %s\nEvents: %d\nRule: %s\n\nOpen: %s\n",
 		m.Reason, m.Project, m.Title, m.Culprit, m.Level, m.Count, m.RuleName, m.URL)
-	return s.SendMail(to, m.Subject, body)
-}
-
-// SendMail sends a plain-text email.
-func (s *Sender) SendMail(to []string, subject, body string) error {
-	if s.SMTP.Host == "" {
-		return ErrEmailDisabled
-	}
-	for _, addr := range to {
-		if strings.ContainsAny(addr, "\r\n") {
-			return errors.New("invalid recipient")
-		}
-	}
-	subject = strings.NewReplacer("\r", " ", "\n", " ").Replace(subject)
-	msg := "From: " + s.SMTP.From + "\r\n" +
-		"To: " + strings.Join(to, ", ") + "\r\n" +
-		"Subject: " + subject + "\r\n" +
-		"MIME-Version: 1.0\r\n" +
-		"Content-Type: text/plain; charset=utf-8\r\n" +
-		"Date: " + time.Now().Format(time.RFC1123Z) + "\r\n\r\n" +
-		strings.ReplaceAll(body, "\n", "\r\n")
-	var auth smtp.Auth
-	if s.SMTP.Username != "" {
-		auth = smtp.PlainAuth("", s.SMTP.Username, s.SMTP.Password, s.SMTP.Host)
-	}
-	from := s.SMTP.From
-	if i := strings.LastIndex(from, "<"); i >= 0 {
-		from = strings.TrimSuffix(from[i+1:], ">")
-	}
-	return smtp.SendMail(fmt.Sprintf("%s:%d", s.SMTP.Host, s.SMTP.Port), auth, from, to, []byte(msg))
+	return s.Mail.Send(ctx, mail.Message{To: to, Subject: m.Subject, Text: body})
 }
 
 func escSlack(s string) string {
