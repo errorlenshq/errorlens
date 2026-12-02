@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"syscall"
 	"time"
@@ -43,6 +44,8 @@ func NewHTTPClient(allowPrivate bool) *http.Client {
 			TLSHandshakeTimeout: 5 * time.Second,
 			MaxIdleConns:        10,
 			Proxy:               nil, // never route user URLs through an env proxy
+			// a hostile endpoint can't make us hold huge headers
+			MaxResponseHeaderBytes: 64 << 10,
 		},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 3 {
@@ -53,11 +56,57 @@ func NewHTTPClient(allowPrivate bool) *http.Client {
 	}
 }
 
+// blockedNets are addresses a user-supplied URL must never reach: this machine, private and internal
+// networks, cloud metadata services, and IPv6 forms that carry an IPv4 address inside them (NAT64, 6to4,
+// Teredo), which would otherwise slip a blocked IPv4 address past the check.
+var blockedNets = func() []netip.Prefix {
+	var out []netip.Prefix
+	for _, s := range []string{
+		"0.0.0.0/8",         // "this network"; 0.0.0.x can reach the host itself
+		"10.0.0.0/8",        // private
+		"100.64.0.0/10",     // carrier-grade NAT (also Alibaba Cloud metadata 100.100.100.200)
+		"127.0.0.0/8",       // loopback
+		"169.254.0.0/16",    // link-local, cloud metadata 169.254.169.254
+		"172.16.0.0/12",     // private
+		"192.0.0.0/24",      // IETF protocol assignments
+		"192.0.2.0/24",      // documentation
+		"192.88.99.0/24",    // 6to4 relay anycast
+		"192.168.0.0/16",    // private
+		"198.18.0.0/15",     // benchmarking
+		"198.51.100.0/24",   // documentation
+		"203.0.113.0/24",    // documentation
+		"224.0.0.0/4",       // multicast
+		"240.0.0.0/4",       // reserved, broadcast
+		"168.63.129.16/32",  // Azure platform endpoint (a public address)
+		"::/128", "::1/128", // unspecified, loopback
+		"::ffff:0:0/96",  // IPv4-mapped (checked again after unmapping)
+		"64:ff9b::/96",   // NAT64
+		"64:ff9b:1::/48", // local-use NAT64
+		"100::/64",       // discard
+		"2001::/32",      // Teredo
+		"2001:db8::/32",  // documentation
+		"2002::/16",      // 6to4
+		"fc00::/7",       // unique local (also AWS metadata fd00:ec2::254)
+		"fe80::/10",      // link-local
+		"ff00::/8",       // multicast
+	} {
+		out = append(out, netip.MustParsePrefix(s))
+	}
+	return out
+}()
+
 func isPrivate(ip net.IP) bool {
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsUnspecified() || ip.IsMulticast() || ip.Equal(net.ParseIP("169.254.169.254")) ||
-		// Carrier-grade NAT and IPv4-mapped forms are also internal.
-		(ip.To4() != nil && ip.To4()[0] == 100 && ip.To4()[1]&0xC0 == 64)
+	a, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return true
+	}
+	a = a.Unmap()
+	for _, p := range blockedNets {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }
 
 // ValidateURL checks a user-supplied webhook URL's shape.
