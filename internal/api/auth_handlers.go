@@ -360,7 +360,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	var orgs []Organization
 	err := s.db.InScope(r.Context(), db.Scope{UserID: u.ID}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(r.Context(), `
-			SELECT o.id, o.name, o.slug, m.role
+			SELECT o.id, o.name, o.slug, m.role, o.require_2fa
 			FROM organizations o JOIN memberships m ON m.org_id = o.id AND m.user_id = app_user_id()
 			ORDER BY o.name`)
 		if err != nil {
