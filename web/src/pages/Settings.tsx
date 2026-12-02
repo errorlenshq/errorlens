@@ -10,7 +10,7 @@ const PLATFORMS = ["javascript", "node", "python", "go", "java", "php", "ruby", 
 
 export function SettingsPage({ org, tab, project }: { org: Organization; tab: string; project?: string }) {
   const isAdmin = org.role === "owner" || org.role === "admin";
-  const tabs = [["members", "Members"], ["projects", "Projects"], ...(isAdmin ? [["tokens", "API tokens"]] as const : []), ...(org.role === "owner" ? [["billing", "Usage & billing"]] as const : []), ["audit", "Audit log"]] as const;
+  const tabs = [["members", "Members"], ["projects", "Projects"], ...(isAdmin ? [["tokens", "API tokens"]] as const : []), ...(org.role === "owner" ? [["security", "Security"], ["billing", "Usage & billing"]] as const : []), ["audit", "Audit log"]] as const;
   return (
     <>
       <div className="page-head"><h1>Settings</h1></div>
@@ -20,7 +20,7 @@ export function SettingsPage({ org, tab, project }: { org: Organization; tab: st
         ))}
       </div>
       {tab === "projects" ? (project ? <ProjectSettingsForm org={org.slug} slug={project} /> : <ProjectPicker org={org.slug} />) :
-        tab === "audit" ? <AuditLog org={org.slug} /> : tab === "tokens" ? <TokensSection org={org.slug} /> : tab === "billing" ? <BillingSection org={org.slug} /> : <Members org={org} />}
+        tab === "audit" ? <AuditLog org={org.slug} /> : tab === "tokens" ? <TokensSection org={org.slug} /> : tab === "billing" ? <BillingSection org={org.slug} /> : tab === "security" ? <SecuritySection org={org.slug} /> : <Members org={org} />}
     </>
   );
 }
@@ -244,6 +244,38 @@ function AuditLog({ org }: { org: string }) {
         </tbody>
       </table>
       {pager}
+    </section>
+  );
+}
+
+// SecuritySection lets owners require two-factor authentication for every member.
+function SecuritySection({ org }: { org: string }) {
+  const [require2fa, setRequire2fa] = useState<boolean | null>(null);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
+  useEffect(() => { api.orgSecurity(org).then((s) => setRequire2fa(s.require2fa)).catch((e) => setError(e.message)); }, [org]);
+  const change = async (value: boolean) => {
+    setError(""); setSaved("");
+    try {
+      const s = await api.updateOrgSecurity(org, value);
+      setRequire2fa(s.require2fa);
+      setSaved(s.require2fa ? "Two-factor authentication is now required." : "Two-factor authentication is no longer required.");
+    } catch (e) { setError((e as Error).message); }
+  };
+  if (require2fa === null) return error ? <p className="error">{error}</p> : null;
+  return (
+    <section className="card">
+      <h2>Two-factor authentication</h2>
+      <label className="inline">
+        <input type="checkbox" checked={require2fa} onChange={(e) => change(e.target.checked)} />
+        Require two-factor authentication for every member
+      </label>
+      <p className="muted small">
+        Members without it can't open this organization until they turn it on in Your account. API tokens keep
+        working. You need two-factor authentication yourself to turn this on.
+      </p>
+      {saved && <p className="success">{saved}</p>}
+      {error && <p className="error">{error}</p>}
     </section>
   );
 }

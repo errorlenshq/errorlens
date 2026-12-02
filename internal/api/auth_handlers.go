@@ -24,6 +24,7 @@ type User struct {
 	Name          string    `json:"name"`
 	IsSuperuser   bool      `json:"isSuperuser"`
 	EmailVerified bool      `json:"emailVerified"`
+	MFAEnabled    bool      `json:"mfaEnabled"`
 }
 
 type ctxKey int
@@ -56,10 +57,10 @@ func (s *Server) loadSession(next http.Handler) http.Handler {
 		hash := auth.HashToken(c.Value)
 		err = s.db.System(r.Context(), func(tx pgx.Tx) error {
 			err := tx.QueryRow(r.Context(), `
-				SELECT u.id, u.email, u.name, u.is_superuser, u.email_verified_at IS NOT NULL, s.last_seen_at
+				SELECT u.id, u.email, u.name, u.is_superuser, u.email_verified_at IS NOT NULL, u.totp_secret IS NOT NULL, s.last_seen_at
 				FROM sessions s JOIN users u ON u.id = s.user_id
 				WHERE s.token_hash = $1 AND s.expires_at > now()`, hash,
-			).Scan(&u.ID, &u.Email, &u.Name, &u.IsSuperuser, &u.EmailVerified, &lastSeen)
+			).Scan(&u.ID, &u.Email, &u.Name, &u.IsSuperuser, &u.EmailVerified, &u.MFAEnabled, &lastSeen)
 			if err != nil {
 				return err
 			}
@@ -289,6 +290,9 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID uui
 		}
 		return audit.Record(ctx, tx, audit.Entry{ActorID: userID, Action: audit.ActionLogin, IP: clientIP(r)})
 	})
+	if err == nil {
+		s.noteDevice(r, userID, ua)
+	}
 	if err != nil {
 		return err
 	}

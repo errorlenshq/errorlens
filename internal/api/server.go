@@ -209,6 +209,8 @@ func (s *Server) Handler() http.Handler {
 				r.With(admin).Post("/tokens", s.createToken)
 				r.With(admin).Delete("/tokens/{tokenID}", s.deleteToken)
 
+				r.Get("/security", s.orgSecurity)
+				r.With(requireRole("owner")).Put("/security", s.updateOrgSecurity)
 				r.With(requireRole("owner")).Get("/billing", s.getBilling)
 				r.With(requireRole("owner")).Post("/billing/checkout", s.billingCheckout)
 				r.With(requireRole("owner")).Post("/billing/portal", s.billingPortal)

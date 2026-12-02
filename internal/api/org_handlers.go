@@ -21,10 +21,11 @@ import (
 
 // Organization as seen by the current user.
 type Organization struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
-	Slug string    `json:"slug"`
-	Role string    `json:"role"`
+	ID         uuid.UUID `json:"id"`
+	Name       string    `json:"name"`
+	Slug       string    `json:"slug"`
+	Role       string    `json:"role"`
+	Require2FA bool      `json:"require2fa"`
 }
 
 // Project with its default DSN.
@@ -73,10 +74,10 @@ func (s *Server) loadOrg(next http.Handler) http.Handler {
 		}
 		err := s.db.InScope(r.Context(), db.Scope{UserID: u.ID}, func(tx pgx.Tx) error {
 			return tx.QueryRow(r.Context(), `
-				SELECT o.id, o.name, o.slug, m.role
+				SELECT o.id, o.name, o.slug, m.role, o.require_2fa
 				FROM organizations o JOIN memberships m ON m.org_id = o.id AND m.user_id = app_user_id()
 				WHERE o.slug = $1`, chi.URLParam(r, "org"),
-			).Scan(&o.ID, &o.Name, &o.Slug, &o.Role)
+			).Scan(&o.ID, &o.Name, &o.Slug, &o.Role, &o.Require2FA)
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "organization not found")
@@ -84,6 +85,12 @@ func (s *Server) loadOrg(next http.Handler) http.Handler {
 		}
 		if err != nil {
 			s.internalError(w, r, err)
+			return
+		}
+		// The organization's security settings stay reachable so an owner can always change them.
+		if o.Require2FA && !u.MFAEnabled && !strings.HasSuffix(r.URL.Path, "/security") {
+			writeJSON(w, http.StatusForbidden, map[string]string{"code": "mfa_required",
+				"error": o.Name + " requires two-factor authentication: turn it on in Your account, then come back."})
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), orgKey, &o)))

@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/errorlenshq/errorlens/internal/audit"
 	"github.com/errorlenshq/errorlens/internal/auth"
+	"github.com/errorlenshq/errorlens/internal/mail"
 )
 
 // currentSession returns the hash of the request's session token (nil for API tokens or no session).
@@ -103,4 +106,92 @@ func (s *Server) revokeOtherSessionsHandler(w http.ResponseWriter, r *http.Reque
 		return audit.Record(r.Context(), tx, audit.Entry{ActorID: u.ID, Action: "session.revoke_others", IP: clientIP(r)})
 	})
 	s.finish(w, r, err, nil)
+}
+
+// orgSecurity shows the organization's security settings.
+func (s *Server) orgSecurity(w http.ResponseWriter, r *http.Request) {
+	o := orgFrom(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"require2fa": o.Require2FA})
+}
+
+// updateOrgSecurity lets an owner require two-factor authentication for every member. The owner must use
+// it themselves first, so they can't lock themselves out.
+func (s *Server) updateOrgSecurity(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Require2FA bool `json:"require2fa"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	u, o := userFrom(ctx), orgFrom(ctx)
+	if req.Require2FA && !u.MFAEnabled {
+		writeError(w, http.StatusBadRequest, "turn on two-factor authentication for your own account first")
+		return
+	}
+	err := s.db.InScope(ctx, scope(r), func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE organizations SET require_2fa = $2 WHERE id = $1`, o.ID, req.Require2FA); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Entry{OrgID: o.ID, ActorID: u.ID, Action: "org.security", IP: clientIP(r),
+			Data: map[string]any{"require2fa": req.Require2FA}})
+	})
+	s.finish(w, r, err, map[string]any{"require2fa": req.Require2FA})
+}
+
+// deviceFingerprint identifies a browser on a network: the user agent plus the address's network
+// (/24 for IPv4, /48 for IPv6), so a changing address within the same network isn't "new".
+func deviceFingerprint(ua, ip string) string {
+	network := ip
+	if parsed := net.ParseIP(ip); parsed != nil {
+		if v4 := parsed.To4(); v4 != nil {
+			network = v4.Mask(net.CIDRMask(24, 32)).String()
+		} else {
+			network = parsed.Mask(net.CIDRMask(48, 128)).String()
+		}
+	}
+	h := sha256.Sum256([]byte(ua + "|" + network))
+	return hex.EncodeToString(h[:16])
+}
+
+// noteDevice records the device a user just signed in from and, when it's new for an account that has
+// signed in before, emails them: an unexpected sign-in is often the first sign of a stolen password.
+func (s *Server) noteDevice(r *http.Request, userID any, ua string) {
+	ctx := context.WithoutCancel(r.Context())
+	ip := clientIP(r)
+	fp := deviceFingerprint(ua, ip)
+	var isNew, hadOthers bool
+	var email string
+	err := s.db.System(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM known_devices WHERE user_id = $1), (SELECT email FROM users WHERE id = $1)`,
+			userID).Scan(&hadOthers, &email); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO known_devices (user_id, fingerprint) VALUES ($1, $2)
+			ON CONFLICT (user_id, fingerprint) DO UPDATE SET last_seen = now()
+			RETURNING xmax = 0`, userID, fp).Scan(&isNew)
+	})
+	if err != nil {
+		s.log.Warn("record sign-in device", "err", err)
+		return
+	}
+	if !isNew || !hadOthers || s.mailer == nil {
+		return
+	}
+	go func() {
+		text := "Your ErrorLens account was just signed in to from a new device.\n\n" +
+			"Device: " + clipString(ua, 200) + "\nAddress: " + ip + "\nTime: " + time.Now().UTC().Format(time.RFC1123) + "\n\n" +
+			"If this was you, there's nothing to do. If not, change your password and sign out the other sessions:\n" +
+			s.cfg.PublicURL.String() + "/account\n"
+		if err := s.mailer.Send(ctx, mail.Message{To: []string{email}, Subject: "New sign-in to your ErrorLens account", Text: text}); err != nil {
+			s.log.Warn("new sign-in email failed", "err", err)
+		}
+	}()
+}
+
+func clipString(s string, n int) string {
+	if len(s) > n {
+		return s[:n] + "…"
+	}
+	return s
 }
