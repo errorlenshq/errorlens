@@ -1,12 +1,25 @@
 ---
 title: Configuration reference
-description: Every ErrorLens server setting: database, public URL, email, SSO, encryption, retention, hosted mode and billing, configured with environment variables.
+description: Every ErrorLens server setting: database, public URL, email, SSO, encryption, metrics, hosted mode and billing, configured with environment variables or errorlens.yaml.
 section: Self-hosting
 order: 2
 seo_title: Server Configuration Reference
 ---
 
 ErrorLens is configured with environment variables. With Docker Compose, put them in `deploy/.env`.
+
+You can also use a YAML file: `/etc/errorlens/errorlens.yaml`, or the path in `ERRORLENS_CONFIG`. It uses the same names in lowercase without the `ERRORLENS_` prefix. Lists become comma-separated values, and environment variables win over the file. Unknown names stop the server, so typos don't go unnoticed. Keep the file private (`chmod 600`), because it holds secrets.
+
+```yaml
+# /etc/errorlens/errorlens.yaml
+database_url: postgres://errorlens:…@db:5432/errorlens
+public_url: https://errors.example.com
+trusted_proxies: [10.0.0.0/8]
+email_provider: resend
+email_api_key: re_…
+email_from: ErrorLens <alerts@example.com>
+metrics_addr: 127.0.0.1:9090
+```
 
 ## Core
 
@@ -19,6 +32,8 @@ ErrorLens is configured with environment variables. With Docker Compose, put the
 | `ERRORLENS_WORKERS` | `16` | Background jobs (event processing, alerts) run at once. Raise it on bigger servers; each uses a database connection |
 | `ERRORLENS_SESSION_TTL` | `336h` | How long a sign-in lasts (14 days) |
 | `ERRORLENS_TRUSTED_PROXIES` | | Comma-separated IPs or CIDR ranges of reverse proxies whose `X-Forwarded-For` header is believed |
+| `ERRORLENS_METRICS_ADDR` | *(off)* | Serve Prometheus metrics at `http://<addr>/metrics` on a listener of its own, e.g. `127.0.0.1:9090` |
+| `ERRORLENS_CONFIG` | `/etc/errorlens/errorlens.yaml` | Optional configuration file (see above) |
 
 ## Privacy and security
 

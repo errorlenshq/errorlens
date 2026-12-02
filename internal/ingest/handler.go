@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/errorlenshq/errorlens/internal/metrics"
 	"io"
 	"log/slog"
 	"net/http"
@@ -223,6 +224,7 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusServiceUnavailable, "temporarily unavailable")
 			return
 		}
+		metrics.IngestItems.WithLabelValues("transaction", "accepted").Add(float64(len(transactions)))
 	}
 	if len(logRecords) > 0 {
 		recs := logs.Clean(logRecords, scrub.New(key.Scrub), time.Now().UTC())
@@ -234,6 +236,7 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusServiceUnavailable, "temporarily unavailable")
 			return
 		}
+		metrics.IngestItems.WithLabelValues("log", "accepted").Add(float64(len(recs)))
 	}
 	eventID, _ := env.Header["event_id"].(string)
 	for _, ev := range events {
@@ -304,6 +307,7 @@ func (h *Handler) allow(w http.ResponseWriter, key *projectKey, n int) bool {
 			if h.Meter != nil {
 				h.Meter.Dropped(key.OrgID, n)
 			}
+			metrics.IngestItems.WithLabelValues("event", "rate_limited").Add(float64(n))
 			w.Header().Set("Retry-After", "1")
 			w.Header().Set(hdrRateLimits, "1::key")
 			fail(w, http.StatusTooManyRequests, "rate limit exceeded")
@@ -312,6 +316,7 @@ func (h *Handler) allow(w http.ResponseWriter, key *projectKey, n int) bool {
 	}
 	if h.Meter != nil && !h.Meter.Allow(context.Background(), key.OrgID, n) {
 		// Monthly quota reached: tell SDKs to back off for an hour.
+		metrics.IngestItems.WithLabelValues("event", "over_quota").Add(float64(n))
 		w.Header().Set("Retry-After", "3600")
 		w.Header().Set(hdrRateLimits, "3600::organization:quota_exceeded")
 		fail(w, http.StatusTooManyRequests, "monthly event quota exceeded")
@@ -337,6 +342,9 @@ func (h *Handler) enqueue(ctx context.Context, key *projectKey, ev map[string]an
 		Scrubbed:   s.Count,
 		Event:      ev,
 	}, time.Time{})
+	if err == nil {
+		metrics.IngestItems.WithLabelValues("event", "accepted").Inc()
+	}
 	return id, err
 }
 

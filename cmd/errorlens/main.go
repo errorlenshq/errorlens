@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/errorlenshq/errorlens/internal/mail"
+	"github.com/errorlenshq/errorlens/internal/metrics"
 	"log/slog"
 	"net"
 	"net/http"
@@ -56,12 +57,15 @@ Commands:
   demo --dsn DSN      Send realistic sample data to a project
   email-test --to ADDRESS   Send a test email with the configured provider
 
-Configuration is read from environment variables (see README):
+Configuration is read from environment variables and, if present, a YAML file (ERRORLENS_CONFIG,
+default /etc/errorlens/errorlens.yaml) with the same names in lowercase without the prefix,
+e.g. "public_url: https://errors.example.com". Environment variables win.
   ERRORLENS_DATABASE_URL   Postgres connection URL (required)
   ERRORLENS_PUBLIC_URL     External URL, used for DSNs and cookies (default http://localhost:8080)
   ERRORLENS_LISTEN_ADDR    Listen address (default :8080)
   ERRORLENS_LOG_LEVEL      debug | info | warn | error (default info)
   ERRORLENS_WORKERS        Background jobs run at once (default 16)
+  ERRORLENS_METRICS_ADDR   Serve Prometheus /metrics on this host:port, e.g. 127.0.0.1:9090 (off if unset)
   ERRORLENS_SESSION_TTL    Login session lifetime (default 336h)
   ERRORLENS_TRUSTED_PROXIES  Comma-separated proxy IPs/CIDRs whose X-Forwarded-For is trusted
   ERRORLENS_EMAIL_PROVIDER   smtp | sendgrid | resend | ses | postmark | mailgun | brevo (email off if unset)
@@ -125,6 +129,40 @@ func run(args []string) error {
 	}
 }
 
+// startMetrics serves Prometheus metrics on cfg.MetricsAddr, a listener of its own, so they never reach the
+// public port. Off when the address is empty.
+func startMetrics(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger) {
+	if cfg.MetricsAddr == "" {
+		return
+	}
+	metrics.SetBuildInfo(version.Version, version.Commit)
+	metrics.RegisterDB(d.Pool)
+	if host, _, _ := net.SplitHostPort(cfg.MetricsAddr); host == "" || !isLoopback(host) {
+		log.Warn("metrics listen on a non-loopback address: make sure only your monitoring can reach it", "addr", cfg.MetricsAddr)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", metrics.Handler())
+	srv := &http.Server{Addr: cfg.MetricsAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second}
+	go func() {
+		log.Info("metrics listening", "addr", cfg.MetricsAddr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("metrics listener", "err", err)
+		}
+	}()
+	go func() {
+		<-ctx.Done()
+		_ = srv.Close()
+	}()
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 // emailTestCmd sends one message with the configured provider, so email settings can be checked before
 // (or without) starting the server.
 func emailTestCmd(args []string) error {
@@ -134,7 +172,7 @@ func emailTestCmd(args []string) error {
 	if *to == "" {
 		return errors.New("usage: errorlens email-test --to you@example.com")
 	}
-	cfg, err := config.Load(nil)
+	cfg, _, err := loadConfig()
 	if err != nil {
 		return err
 	}
@@ -152,12 +190,28 @@ func emailTestCmd(args []string) error {
 	return nil
 }
 
+// loadConfig reads settings from the environment and, when present, errorlens.yaml.
+func loadConfig() (*config.Config, *config.FileEnv, error) {
+	f, err := config.ReadFile()
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg, err := config.Load(f.Getenv)
+	return cfg, f, err
+}
+
 func withDB(fn func(context.Context, *config.Config, *db.DB, *slog.Logger) error) error {
-	cfg, err := config.Load(nil)
+	cfg, file, err := loadConfig()
 	if err != nil {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	if file.Path != "" {
+		log.Info("configuration file", "path", file.Path)
+	}
+	for _, w := range file.Warnings {
+		log.Warn(w)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -205,6 +259,7 @@ func serve(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger, 
 	if mailer == nil {
 		log.Info("email is not configured: invitations show a link to share, password resets need an administrator")
 	}
+	startMetrics(ctx, cfg, d, log)
 	masterKey, err := crypto.ParseMasterKey(cfg.EncryptionKey)
 	if err != nil {
 		return err
@@ -216,11 +271,11 @@ func serve(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger, 
 	if keyring != nil {
 		log.Info("event payload encryption enabled")
 	}
-	stripe, err := billing.FromEnv(nil)
+	stripe, err := billing.FromEnv(cfg.Getenv)
 	if err != nil {
 		return err
 	}
-	oidcCfg := api.OIDCFromEnv(nil)
+	oidcCfg := api.OIDCFromEnv(cfg.Getenv)
 
 	var wg sync.WaitGroup
 	bg := func(fn func(context.Context)) {
@@ -298,6 +353,9 @@ func serve(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger, 
 // HEALTHCHECK runs the binary itself. Exits non-zero when the server doesn't answer 200 within 3 seconds.
 func healthcheck() error {
 	addr := os.Getenv("ERRORLENS_LISTEN_ADDR")
+	if f, err := config.ReadFile(); err == nil {
+		addr = f.Getenv("ERRORLENS_LISTEN_ADDR")
+	}
 	if addr == "" {
 		addr = ":8080"
 	}

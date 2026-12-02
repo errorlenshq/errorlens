@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/errorlenshq/errorlens/internal/metrics"
 	"log/slog"
 	"sync"
 	"time"
@@ -275,8 +276,15 @@ func (w *Worker) runBatch(ctx context.Context, n int) (int, error) {
 		if !ok {
 			runErr = fmt.Errorf("no handler for job kind %q", job.Kind)
 		} else {
+			start := time.Now()
 			runErr = safeRun(ctx, h, job)
+			metrics.JobDuration.WithLabelValues(job.Kind).Observe(time.Since(start).Seconds())
 		}
+		result := "ok"
+		if runErr != nil {
+			result = "retry"
+		}
+		metrics.Jobs.WithLabelValues(job.Kind, result).Inc()
 		if runErr == nil {
 			done = append(done, job.ID)
 			continue

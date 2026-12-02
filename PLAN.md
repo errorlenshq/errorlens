@@ -368,7 +368,7 @@ errorlens/
     peaked at 41k, p99 243 ms. Drain-only: 520–540 events/s (v1.1.0: ~500).
   - Postgres (2 vCPU) is still the busy side; p99 is a few ms over the 50 ms target on this rig (Docker
     Desktop on macOS, slow fsync).
-- [ ] Prometheus `/metrics` (local only), scheduled backups to S3-compatible storage, `errorlens.yaml`.
+- [x] Prometheus `/metrics` (local only), scheduled backups to S3-compatible storage, `errorlens.yaml` (§16.0).
 
 ### Not done / needs the owner
 - Stripe account, price IDs and webhook secret for paid plans (code is ready, untested against live Stripe).
@@ -390,7 +390,10 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
   header injection), roles on every org route, cross-org access by ID, role escalation, API tokens,
   invitation lifecycle. Found and fixed: invitation links could take over an address (b44f4f1); API tokens
   outlived their creator's access and reached account routes (6d32f12).
-- [ ] Prometheus `/metrics`, `errorlens.yaml`, backups (§15).
+- [x] Prometheus `/metrics` (own listener, off by default), `errorlens.yaml` (env wins, typos rejected),
+  backups (Compose `backup` profile: daily `pg_dump`, rotation, S3-compatible upload; tested with a real
+  dump → MinIO upload → restore). Built-in backups inside the server image would need `pg_dump` in it
+  (distroless today): owner decision.
 
 ### 16.1 Security hardening (continuous; nothing is unbreakable, so: layered defences + audits)
 - [x] Route-by-route authorization matrix test: every endpoint × every role × another org's IDs

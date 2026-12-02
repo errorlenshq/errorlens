@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/errorlenshq/errorlens/internal/mail"
+	"github.com/errorlenshq/errorlens/internal/metrics"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -94,7 +95,12 @@ func (s *Server) Handler() http.Handler {
 		zipped := compress(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if isIngestPath(r.URL.Path) {
-				next.ServeHTTP(w, r)
+				endpoint := ingestEndpoint(r.URL.Path)
+				rec := &metrics.StatusRecorder{ResponseWriter: w}
+				start := time.Now()
+				next.ServeHTTP(rec, r)
+				metrics.IngestDuration.WithLabelValues(endpoint).Observe(time.Since(start).Seconds())
+				metrics.IngestRequests.WithLabelValues(endpoint, rec.Label()).Inc()
 				return
 			}
 			zipped.ServeHTTP(w, r)
@@ -234,6 +240,21 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 
 // isIngestPath reports SDK and OpenTelemetry ingest routes: /api/{project}/envelope/ and /store/, /v1/logs and
 // /v1/traces (the dashboard API lives under /api/0/).
+// ingestEndpoint names an ingest path for metrics (a fixed set, so labels stay few).
+func ingestEndpoint(p string) string {
+	switch {
+	case strings.HasSuffix(p, "/envelope/"):
+		return "envelope"
+	case strings.HasSuffix(p, "/store/"):
+		return "store"
+	case p == "/v1/logs":
+		return "otlp_logs"
+	case p == "/v1/traces":
+		return "otlp_traces"
+	}
+	return "other"
+}
+
 func isIngestPath(p string) bool {
 	return strings.HasPrefix(p, "/v1/") || strings.HasPrefix(p, "/api/") && !strings.HasPrefix(p, "/api/0/")
 }

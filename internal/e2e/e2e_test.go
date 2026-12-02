@@ -21,6 +21,7 @@ import (
 	"github.com/errorlenshq/errorlens/internal/crypto"
 	"github.com/errorlenshq/errorlens/internal/db"
 	"github.com/errorlenshq/errorlens/internal/logs"
+	"github.com/errorlenshq/errorlens/internal/metrics"
 	"github.com/errorlenshq/errorlens/internal/process"
 	"github.com/errorlenshq/errorlens/internal/queue"
 	"github.com/errorlenshq/errorlens/internal/sourcemap"
@@ -318,5 +319,39 @@ func TestNULBytesAreStored(t *testing.T) {
 	_, body = a.req("GET", "/api/0/organizations/acme/logs", nil, nil)
 	if !strings.Contains(string(body), "b"+repl) {
 		t.Fatalf("log not stored: %s", body)
+	}
+}
+
+// Prometheus metrics reflect real ingest and processing.
+func TestMetrics(t *testing.T) {
+	a := newApp(t, false)
+	key, seq := a.bootstrap("python")
+	metrics.RegisterDB(a.db.Pool)
+	ev := `{"message":"metrics check","level":"error"}`
+	env := "{}\n{\"type\":\"event\"}\n" + ev + "\n"
+	if code, body := a.req("POST", "/api/"+seq+"/envelope/", []byte(env), map[string]string{"X-ErrorLens-Key": key}); code != 200 {
+		t.Fatalf("envelope = %d %s", code, body)
+	}
+	a.req("POST", "/api/"+seq+"/envelope/", []byte(env), map[string]string{"X-ErrorLens-Key": "nope"})
+	a.drain()
+
+	rec := httptest.NewRecorder()
+	metrics.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+	out := rec.Body.String()
+	for _, want := range []string{
+		`errorlens_ingest_requests_total{code="200",endpoint="envelope"}`,
+		`errorlens_ingest_requests_total{code="401",endpoint="envelope"}`,
+		`errorlens_ingest_duration_seconds_bucket{endpoint="envelope"`,
+		`errorlens_ingest_items_total{outcome="accepted",type="event"}`,
+		`errorlens_jobs_total{kind="event.process",result="ok"}`,
+		`errorlens_job_duration_seconds_count{kind="event.process"}`,
+		`errorlens_queue_jobs{state="ready"} 0`,
+		`errorlens_issue_buffer_events`,
+		`errorlens_db_connections{state="in_use"}`,
+		`go_goroutines`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("metrics lack %s", want)
+		}
 	}
 }

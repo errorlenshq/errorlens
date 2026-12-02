@@ -35,6 +35,11 @@ type Config struct {
 	// Workers is how many background jobs (event processing, alerts, …) run at once. Processing waits on
 	// Postgres more than on CPU, so this is well above the core count.
 	Workers int
+	// Getenv is how settings were looked up (environment, then errorlens.yaml); other packages read their
+	// own settings through it.
+	Getenv func(string) string `json:"-"`
+	// MetricsAddr serves Prometheus /metrics on its own listener (e.g. "127.0.0.1:9090"); "" = off.
+	MetricsAddr string
 
 	SMTP SMTP
 	// Email chooses how ErrorLens sends email (SMTP or a provider's HTTP API). Provider "" disables email.
@@ -141,6 +146,7 @@ func Load(getenv func(string) string) (*Config, error) {
 	}
 
 	cfg := &Config{
+		Getenv:      getenv,
 		DatabaseURL: get("ERRORLENS_DATABASE_URL", ""),
 		ListenAddr:  get("ERRORLENS_LISTEN_ADDR", ":8080"),
 	}
@@ -219,6 +225,11 @@ func Load(getenv func(string) string) (*Config, error) {
 	}
 	cfg.SMTP.Port = port
 
+	if cfg.MetricsAddr = get("ERRORLENS_METRICS_ADDR", ""); cfg.MetricsAddr != "" {
+		if _, _, err := net.SplitHostPort(cfg.MetricsAddr); err != nil {
+			return nil, fmt.Errorf("ERRORLENS_METRICS_ADDR must be host:port, e.g. 127.0.0.1:9090")
+		}
+	}
 	if err := loadEmail(cfg, get); err != nil {
 		return nil, err
 	}

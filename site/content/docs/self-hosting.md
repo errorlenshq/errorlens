@@ -104,13 +104,50 @@ Database migrations run automatically when the new version starts. Back up the d
 
 ## Backups
 
-All state is in Postgres. Back it up with `pg_dump`:
+All state is in Postgres. The Compose file has an optional `backup` service. It makes a compressed `pg_dump` every day, keeps the newest ones, and can upload each dump to S3-compatible storage (AWS S3, Cloudflare R2, Backblaze B2, MinIO and others). Turn it on with the `backup` profile:
 
 ```bash
-docker compose -f deploy/docker-compose.yml exec postgres pg_dump -U errorlens errorlens | gzip > errorlens-$(date +%F).sql.gz
+docker compose -f deploy/docker-compose.yml --profile backup up -d
 ```
 
-If you set `ERRORLENS_ENCRYPTION_KEY`, back up the key separately — encrypted events can't be read without it.
+Settings go in `deploy/.env`:
+
+```bash
+BACKUP_HOUR=3                 # UTC hour of the daily backup
+BACKUP_KEEP=14                # dumps kept in the "backups" volume
+# optional upload:
+BACKUP_S3_URL=https://<account>.r2.cloudflarestorage.com/<bucket>/errorlens
+BACKUP_S3_REGION=auto         # e.g. eu-west-1 for AWS
+BACKUP_S3_ACCESS_KEY_ID=…
+BACKUP_S3_SECRET_ACCESS_KEY=…
+```
+
+Take a backup right away (for example, before an upgrade):
+
+```bash
+docker compose -f deploy/docker-compose.yml run --rm backup now
+```
+
+Restore a dump into an empty database:
+
+```bash
+docker compose -f deploy/docker-compose.yml stop errorlens
+docker compose -f deploy/docker-compose.yml run --rm --entrypoint sh backup -c \
+  'pg_restore --clean --if-exists --no-owner -d errorlens /backups/errorlens-20261203T030000Z.dump'
+docker compose -f deploy/docker-compose.yml start errorlens
+```
+
+Without Compose, `pg_dump --format=custom` and `pg_restore` work the same way. If you set `ERRORLENS_ENCRYPTION_KEY`, back up the key separately: encrypted events can't be read without it. Keep the uploaded copies with a lifecycle rule on the bucket, for example deleting them after 30 days.
+
+## Monitoring ErrorLens
+
+Set `ERRORLENS_METRICS_ADDR=127.0.0.1:9090` to serve Prometheus metrics at `http://127.0.0.1:9090/metrics`. They're on a listener of their own, never on the public port. The metrics cover:
+
+- ingest requests by endpoint and status, and how long they take;
+- items accepted, rate-limited and over quota;
+- the job queue (ready, scheduled, running, failed) and how long jobs take;
+- issue counts not yet folded in;
+- database connections, and Go runtime and process figures.
 
 ## Scaling
 
