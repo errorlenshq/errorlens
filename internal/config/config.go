@@ -37,6 +37,8 @@ type Config struct {
 	Workers int
 
 	SMTP SMTP
+	// Email chooses how ErrorLens sends email (SMTP or a provider's HTTP API). Provider "" disables email.
+	Email Email
 
 	// EncryptionKey (base64, 32 bytes) enables encryption of stored event
 	// payloads. Losing it makes encrypted events unreadable.
@@ -55,6 +57,24 @@ type SMTP struct {
 	Username string
 	Password string
 	From     string
+}
+
+// EmailProviders are the supported values of ERRORLENS_EMAIL_PROVIDER.
+var EmailProviders = []string{"smtp", "sendgrid", "resend", "ses", "postmark", "mailgun", "brevo"}
+
+// Email configures outgoing email. SMTP settings live in Config.SMTP.
+type Email struct {
+	Provider string // one of EmailProviders; "" = email off
+	From     string // "Name <address@example.com>"
+	APIKey   string // sendgrid, resend, postmark (server token), mailgun, brevo
+
+	MailgunDomain string
+	MailgunRegion string // "us" or "eu"
+
+	SESRegion          string
+	SESAccessKeyID     string
+	SESSecretAccessKey string
+	SESSessionToken    string
 }
 
 // OrgURL is the absolute dashboard URL of path (no leading slash) inside an
@@ -199,7 +219,68 @@ func Load(getenv func(string) string) (*Config, error) {
 	}
 	cfg.SMTP.Port = port
 
+	if err := loadEmail(cfg, get); err != nil {
+		return nil, err
+	}
 	return cfg, nil
+}
+
+// loadEmail reads ERRORLENS_EMAIL_*. With only ERRORLENS_SMTP_HOST set (older setups) the provider is SMTP.
+func loadEmail(cfg *Config, get func(key, def string) string) error {
+	e := &cfg.Email
+	e.Provider = strings.ToLower(get("ERRORLENS_EMAIL_PROVIDER", ""))
+	if e.Provider == "" && cfg.SMTP.Host != "" {
+		e.Provider = "smtp"
+	}
+	if e.Provider == "" || e.Provider == "none" || e.Provider == "off" {
+		e.Provider = ""
+		return nil
+	}
+	known := false
+	for _, p := range EmailProviders {
+		known = known || p == e.Provider
+	}
+	if !known {
+		return fmt.Errorf("ERRORLENS_EMAIL_PROVIDER must be one of %s", strings.Join(EmailProviders, ", "))
+	}
+	e.From = get("ERRORLENS_EMAIL_FROM", get("ERRORLENS_SMTP_FROM", ""))
+	e.APIKey = get("ERRORLENS_EMAIL_API_KEY", "")
+	switch e.Provider {
+	case "smtp":
+		if cfg.SMTP.Host == "" {
+			return errors.New("ERRORLENS_SMTP_HOST is required when ERRORLENS_EMAIL_PROVIDER is smtp")
+		}
+		if e.From == "" {
+			e.From = "ErrorLens <errorlens@localhost>"
+		}
+		cfg.SMTP.From = e.From
+	case "sendgrid", "resend", "postmark", "brevo", "mailgun":
+		if e.APIKey == "" {
+			return fmt.Errorf("ERRORLENS_EMAIL_API_KEY is required for %s", e.Provider)
+		}
+	case "ses":
+		e.SESRegion = get("ERRORLENS_SES_REGION", get("AWS_REGION", ""))
+		e.SESAccessKeyID = get("ERRORLENS_SES_ACCESS_KEY_ID", get("AWS_ACCESS_KEY_ID", ""))
+		e.SESSecretAccessKey = get("ERRORLENS_SES_SECRET_ACCESS_KEY", get("AWS_SECRET_ACCESS_KEY", ""))
+		e.SESSessionToken = get("ERRORLENS_SES_SESSION_TOKEN", get("AWS_SESSION_TOKEN", ""))
+		if e.SESRegion == "" || e.SESAccessKeyID == "" || e.SESSecretAccessKey == "" {
+			return errors.New("Amazon SES needs ERRORLENS_SES_REGION, ERRORLENS_SES_ACCESS_KEY_ID and ERRORLENS_SES_SECRET_ACCESS_KEY (or the AWS_* equivalents)")
+		}
+	}
+	if e.Provider == "mailgun" {
+		e.MailgunDomain = get("ERRORLENS_MAILGUN_DOMAIN", "")
+		e.MailgunRegion = strings.ToLower(get("ERRORLENS_MAILGUN_REGION", "us"))
+		if e.MailgunDomain == "" {
+			return errors.New("ERRORLENS_MAILGUN_DOMAIN is required for mailgun (the sending domain, e.g. mg.example.com)")
+		}
+		if e.MailgunRegion != "us" && e.MailgunRegion != "eu" {
+			return errors.New("ERRORLENS_MAILGUN_REGION must be us or eu")
+		}
+	}
+	if e.From == "" {
+		return fmt.Errorf("ERRORLENS_EMAIL_FROM is required for %s: a sender address verified with the provider, e.g. \"ErrorLens <alerts@example.com>\"", e.Provider)
+	}
+	return nil
 }
 
 func isTrue(s string) bool {

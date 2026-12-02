@@ -2,7 +2,7 @@
 title: Kubernetes
 description: Deploy ErrorLens on Kubernetes with the Helm chart: values, external Postgres, ingress and TLS, scaling web and worker roles, and upgrades.
 section: Self-hosting
-order: 3
+order: 4
 seo_title: Self-Hosting on Kubernetes (Helm)
 ---
 
@@ -29,7 +29,7 @@ database:
 encryption:
   existingSecret: errorlens-crypto    # Secret with key ENCRYPTION_KEY
 env:
-  ERRORLENS_SMTP_HOST: smtp.example.com
+  ERRORLENS_EMAIL_PROVIDER: resend          # see /docs/email/; put the API key in a Secret
   ERRORLENS_TRUSTED_PROXIES: 10.0.0.0/8
 ingress:
   enabled: true

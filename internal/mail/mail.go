@@ -68,6 +68,13 @@ func ParseSender(from string) (Sender, error) {
 // String formats the sender for a From header, quoting/encoding the name as needed.
 func (s Sender) String() string { return (&mail.Address{Name: s.Name, Address: s.Address}).String() }
 
+// TestMessage is what "send a test email" sends.
+func TestMessage(to, server string) Message {
+	return Message{To: []string{to}, Subject: "ErrorLens test email",
+		Text: "This is a test email from the ErrorLens server at " + server + ".\n\n" +
+			"If you can read it, email is set up: invitations, sign-up confirmations, password resets and email alerts will arrive.\n"}
+}
+
 // rfc5322 renders m as a complete message for SMTP.
 func rfc5322(from Sender, m Message) []byte {
 	host := from.Address[strings.LastIndex(from.Address, "@")+1:]

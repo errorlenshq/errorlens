@@ -46,6 +46,8 @@ export function AdminPage() {
         </div>
       )}
 
+      <EmailCard />
+
       <div className="card flush admin-orgs-wrap">
         <table className="admin-orgs">
           <thead>
@@ -105,6 +107,58 @@ export function AdminPage() {
         />
       )}
     </>
+  );
+}
+
+const providerNames: Record<string, string> = {
+  smtp: "SMTP", sendgrid: "SendGrid", resend: "Resend", ses: "Amazon SES", postmark: "Postmark", mailgun: "Mailgun", brevo: "Brevo",
+};
+
+// EmailCard shows how this server sends email and sends a test message.
+function EmailCard() {
+  const [info, setInfo] = useState<{ enabled: boolean; provider: string; from: string } | null>(null);
+  const [to, setTo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => { api.adminEmail().then(setInfo).catch(() => setInfo(null)); }, []);
+  if (!info) return null;
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setResult(null);
+    try {
+      const r = await api.adminEmailTest(to);
+      setResult({ ok: true, text: `Sent to ${r.to}. Check the inbox and the spam folder.` });
+    } catch (err) {
+      setResult({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card admin-email">
+      <h2>Email</h2>
+      {info.enabled ? (
+        <p className="muted">
+          Sending with <strong>{providerNames[info.provider] ?? info.provider}</strong> as <span className="mono">{info.from}</span>.
+          Invitations, sign-up confirmations, password resets and email alerts use it.
+        </p>
+      ) : (
+        <p className="muted">
+          Email is off: invitations show a link to share, and password resets need an administrator. Set
+          <span className="mono"> ERRORLENS_EMAIL_PROVIDER</span> (SMTP, SendGrid, Resend, Amazon SES, Postmark, Mailgun or Brevo).
+        </p>
+      )}
+      {info.enabled && (
+        <form className="row" onSubmit={send}>
+          <input type="email" required aria-label="Send a test email to" placeholder="you@example.com" value={to} onChange={(e) => setTo(e.target.value)} />
+          <button disabled={busy}>{busy ? "Sending…" : "Send test email"}</button>
+        </form>
+      )}
+      {result && <p className={result.ok ? "success" : "error"}>{result.text}</p>}
+    </section>
   );
 }
 

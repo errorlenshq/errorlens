@@ -81,15 +81,15 @@ docker compose -f deploy/docker-compose.yml exec errorlens errorlens demo --dsn 
 
 ## Email
 
-Alerts, invitations and password resets need an SMTP server. Any provider works:
+Invitations, password resets, sign-up confirmation and email alerts go out through your own email provider: SMTP, SendGrid, Resend, Amazon SES, Postmark, Mailgun or Brevo. For example, with Resend:
 
 ```bash
-ERRORLENS_SMTP_HOST=smtp.example.com
-ERRORLENS_SMTP_PORT=587
-ERRORLENS_SMTP_USERNAME=…
-ERRORLENS_SMTP_PASSWORD=…
-ERRORLENS_SMTP_FROM=ErrorLens <alerts@example.com>
+ERRORLENS_EMAIL_PROVIDER=resend
+ERRORLENS_EMAIL_API_KEY=re_…
+ERRORLENS_EMAIL_FROM=ErrorLens <alerts@example.com>
 ```
+
+Then check it with `errorlens email-test --to you@example.com`. See [Email](/docs/email/) for every provider.
 
 ## Updating
 

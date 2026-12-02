@@ -2,7 +2,7 @@
 title: Hosted mode
 description: Run ErrorLens as a multi-tenant hosted service: organization subdomains, public sign-up, quotas, usage metering and billing hooks on Postgres RLS.
 section: Self-hosting
-order: 4
+order: 5
 seo_title: Hosted Mode: Multi-Tenant Setup
 ---
 

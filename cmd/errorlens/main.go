@@ -54,6 +54,7 @@ Commands:
   healthcheck  Exit 0 if the local server answers /healthz (used by the Docker image)
   sourcemaps upload   Upload JavaScript source maps for a release (see --help)
   demo --dsn DSN      Send realistic sample data to a project
+  email-test --to ADDRESS   Send a test email with the configured provider
 
 Configuration is read from environment variables (see README):
   ERRORLENS_DATABASE_URL   Postgres connection URL (required)
@@ -63,7 +64,12 @@ Configuration is read from environment variables (see README):
   ERRORLENS_WORKERS        Background jobs run at once (default 16)
   ERRORLENS_SESSION_TTL    Login session lifetime (default 336h)
   ERRORLENS_TRUSTED_PROXIES  Comma-separated proxy IPs/CIDRs whose X-Forwarded-For is trusted
-  ERRORLENS_SMTP_HOST, _PORT, _USERNAME, _PASSWORD, _FROM   Outgoing email
+  ERRORLENS_EMAIL_PROVIDER   smtp | sendgrid | resend | ses | postmark | mailgun | brevo (email off if unset)
+  ERRORLENS_EMAIL_FROM       Sender, e.g. "ErrorLens <alerts@example.com>" (verified with the provider)
+  ERRORLENS_EMAIL_API_KEY    API key for sendgrid, resend, postmark (server token), mailgun, brevo
+  ERRORLENS_SMTP_HOST, _PORT, _USERNAME, _PASSWORD   SMTP (port 465: TLS, others: STARTTLS)
+  ERRORLENS_MAILGUN_DOMAIN, _REGION (us|eu)   Mailgun sending domain
+  ERRORLENS_SES_REGION, _ACCESS_KEY_ID, _SECRET_ACCESS_KEY   Amazon SES (or the AWS_* variables)
   ERRORLENS_ALLOW_PRIVATE_WEBHOOKS  Allow alert webhooks to private addresses (default false)
   ERRORLENS_SIGNUP_ENABLED   Let anyone create an organization (hosted mode, default false)
   ERRORLENS_ENCRYPTION_KEY   Base64 32-byte key; encrypts stored event payloads (openssl rand -base64 32)
@@ -104,6 +110,8 @@ func run(args []string) error {
 		})
 	case "healthcheck":
 		return healthcheck()
+	case "email-test":
+		return emailTestCmd(args[1:])
 	case "sourcemaps":
 		return sourcemapsCmd(args[1:])
 	case "demo":
@@ -115,6 +123,33 @@ func run(args []string) error {
 		printUsage()
 		return fmt.Errorf("unknown command %q", args[0])
 	}
+}
+
+// emailTestCmd sends one message with the configured provider, so email settings can be checked before
+// (or without) starting the server.
+func emailTestCmd(args []string) error {
+	fs := flag.NewFlagSet("email-test", flag.ExitOnError)
+	to := fs.String("to", "", "address to send the test email to")
+	_ = fs.Parse(args)
+	if *to == "" {
+		return errors.New("usage: errorlens email-test --to you@example.com")
+	}
+	cfg, err := config.Load(nil)
+	if err != nil {
+		return err
+	}
+	m, err := mail.New(cfg)
+	if err != nil {
+		return fmt.Errorf("email settings: %w", err)
+	}
+	if m == nil {
+		return errors.New("email is not configured: set ERRORLENS_EMAIL_PROVIDER (see errorlens help)")
+	}
+	if err := m.Send(context.Background(), mail.TestMessage(*to, cfg.PublicURL.String())); err != nil {
+		return fmt.Errorf("sending with %s failed: %w", cfg.Email.Provider, err)
+	}
+	fmt.Printf("Sent a test email to %s with %s. Check the inbox (and the spam folder).\n", *to, cfg.Email.Provider)
+	return nil
 }
 
 func withDB(fn func(context.Context, *config.Config, *db.DB, *slog.Logger) error) error {

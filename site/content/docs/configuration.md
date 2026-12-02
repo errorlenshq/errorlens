@@ -29,13 +29,22 @@ ErrorLens is configured with environment variables. With Docker Compose, put the
 
 ## Email
 
+See [Email](/docs/email/) for a ready-to-copy setup per provider and how to send a test email.
+
 | Variable | Default | Description |
 |---|---|---|
-| `ERRORLENS_SMTP_HOST` | | SMTP server. Without it, email alerts, invitation emails and password resets are disabled (invitation links are still shown in the dashboard) |
-| `ERRORLENS_SMTP_PORT` | `587` | SMTP port; STARTTLS is used when the server offers it |
+| `ERRORLENS_EMAIL_PROVIDER` | *(off)* | `smtp`, `sendgrid`, `resend`, `ses`, `postmark`, `mailgun` or `brevo`. Without email, invitation links are shown in the dashboard and password resets need an administrator. Setting only `ERRORLENS_SMTP_HOST` selects `smtp` |
+| `ERRORLENS_EMAIL_FROM` | | Sender, e.g. `ErrorLens <alerts@example.com>`, verified with your provider. `ERRORLENS_SMTP_FROM` also works |
+| `ERRORLENS_EMAIL_API_KEY` | | API key for SendGrid, Resend, Mailgun or Brevo; the server token for Postmark |
+| `ERRORLENS_SMTP_HOST` | | SMTP server |
+| `ERRORLENS_SMTP_PORT` | `587` | 465 = TLS from the start; other ports upgrade with STARTTLS. The password is only sent encrypted |
 | `ERRORLENS_SMTP_USERNAME` | | SMTP user |
 | `ERRORLENS_SMTP_PASSWORD` | | SMTP password |
-| `ERRORLENS_SMTP_FROM` | | Sender, e.g. `ErrorLens <alerts@example.com>` |
+| `ERRORLENS_MAILGUN_DOMAIN` | | Mailgun sending domain, e.g. `mg.example.com` |
+| `ERRORLENS_MAILGUN_REGION` | `us` | `us` or `eu` |
+| `ERRORLENS_SES_REGION` | | Amazon SES region (or `AWS_REGION`) |
+| `ERRORLENS_SES_ACCESS_KEY_ID` | | Access key with `ses:SendEmail` (or `AWS_ACCESS_KEY_ID`) |
+| `ERRORLENS_SES_SECRET_ACCESS_KEY` | | Its secret (or `AWS_SECRET_ACCESS_KEY`; `AWS_SESSION_TOKEN` is used when set) |
 
 ## Single sign-on (OpenID Connect)
 
@@ -72,4 +81,5 @@ For running ErrorLens as a service for other people. See [Hosted mode](/docs/hos
 | `errorlens migrate` | Apply database migrations and exit |
 | `errorlens sourcemaps upload …` | Upload source maps — see [Releases and source maps](/docs/releases-source-maps/) |
 | `errorlens demo --dsn … [--platform python\|javascript]` | Send sample data |
+| `errorlens email-test --to you@example.com` | Send a test email with the configured provider |
 | `errorlens version` | Print the version |

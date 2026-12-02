@@ -148,6 +148,8 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/organizations", s.adminListOrgs)
 				r.Put("/organizations/{orgID}", s.adminUpdateOrg)
 				r.Get("/plans", s.adminPlans)
+				r.Get("/email", s.adminEmail)
+				r.Post("/email/test", s.adminEmailTest)
 			})
 			r.Route("/organizations/{org}", func(r chi.Router) {
 				r.Use(s.loadOrg)
