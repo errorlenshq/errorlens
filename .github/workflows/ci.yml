@@ -30,6 +30,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: UI safety checks
+        # Event data from SDKs is shown as text only; these would let it run as code in the dashboard.
+        run: |
+          if grep -rnE "dangerouslySetInnerHTML|\.innerHTML|\.outerHTML|eval\(|new Function\(|document\.write|insertAdjacentHTML" web/src; then
+            echo "::error::unsafe HTML/script construct in the dashboard (see above)"; exit 1
+          fi
       - name: Build web UI
         run: cd web && npm ci && npm run build
       - name: Vet

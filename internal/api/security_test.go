@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/base32"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -92,5 +93,46 @@ func TestNewSignInAlert(t *testing.T) {
 	login("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1")
 	if n := count(); n != 1 {
 		t.Fatalf("second sign-in from the same new device alerted again: %d", n)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	get := func(srvURL, path string) http.Header {
+		t.Helper()
+		resp, err := http.Get(srvURL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.Header
+	}
+	srv, _ := newEnv(t) // http:// public URL
+	h := get(srv.URL, "/")
+	csp := h.Get("Content-Security-Policy")
+	for _, want := range []string{"default-src 'self'", "script-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "base-uri 'none'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("CSP lacks %q: %s", want, csp)
+		}
+	}
+	if strings.Contains(csp, "unsafe-eval") || strings.Contains(strings.Split(csp, "style-src")[0], "unsafe-inline") {
+		t.Errorf("CSP allows unsafe scripts: %s", csp)
+	}
+	for k, v := range map[string]string{"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+		"Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin"} {
+		if h.Get(k) != v {
+			t.Errorf("%s = %q, want %q", k, h.Get(k), v)
+		}
+	}
+	if h.Get("Strict-Transport-Security") != "" {
+		t.Error("HSTS sent for an http:// server")
+	}
+	// SDK ingest is called from other sites' pages: no cross-origin isolation there.
+	if ing := get(srv.URL, "/api/1/envelope/"); ing.Get("Cross-Origin-Resource-Policy") != "" {
+		t.Error("ingest responses carry CORP")
+	}
+	// HTTPS public URL: HSTS on.
+	httpsSrv, _ := newEnvWith(t, map[string]string{"ERRORLENS_PUBLIC_URL": "https://errors.example.com"})
+	if v := get(httpsSrv.URL, "/healthz").Get("Strict-Transport-Security"); v != "max-age=31536000" {
+		t.Errorf("HSTS = %q", v)
 	}
 }

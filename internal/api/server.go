@@ -83,7 +83,7 @@ func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Use(realIP(s.cfg.TrustedProxies))
 	r.Use(middleware.Recoverer)
-	r.Use(securityHeaders)
+	r.Use(s.securityHeaders)
 	// Compress API JSON and the dashboard's files (5-10x smaller). Length-based
 	// attacks on compressed responses (BREACH) need the victim's browser to
 	// send authenticated cross-site requests; the session cookie is SameSite=Lax,
@@ -264,15 +264,27 @@ func isIngestPath(p string) bool {
 	return strings.HasPrefix(p, "/v1/") || strings.HasPrefix(p, "/api/") && !strings.HasPrefix(p, "/api/0/")
 }
 
-func securityHeaders(next http.Handler) http.Handler {
+// securityHeaders hardens every response. The dashboard loads nothing from third parties and has no inline
+// scripts, so its policy can be strict; SDK ingest stays reachable from other sites' pages.
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	https := s.cfg.PublicURL.Scheme == "https"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		// The UI loads nothing from third parties: no CDNs, fonts or analytics.
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; object-src 'none'; img-src 'self' data:; "+
+			"style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+		if https {
+			// browsers then refuse plain-HTTP connections to this host for a year
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		if !isIngestPath(r.URL.Path) {
+			// keep other sites' windows and pages from reaching into the dashboard or embedding its files
+			h.Set("Cross-Origin-Opener-Policy", "same-origin")
+			h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		}
 		next.ServeHTTP(w, r)
 	})
 }
