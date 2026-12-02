@@ -384,14 +384,17 @@ before storage. Ordered by how much each item shortens the path from "an error h
 Each item ships with tests against a real Postgres (0 skipped) and docs.
 
 ### 16.0 In flight (finish first)
-- [ ] Email providers for self-hosters: SMTP plus HTTP APIs (SendGrid, Resend, Amazon SES, Postmark,
-  Mailgun, Brevo); `errorlens email-test`; admin "send test email".
-- [ ] Deep tests: email sending, roles (owner/admin/member/viewer) on every route, invitations, cross-org
-  access by ID.
+- [x] Email providers for self-hosters: SMTP plus HTTP APIs (SendGrid, Resend, Amazon SES, Postmark,
+  Mailgun, Brevo); `errorlens email-test`; admin "send test email". Docs at /docs/email/.
+- [x] Deep tests: email sending (fake SMTP server and provider APIs, SigV4 against AWS's example, timeouts,
+  header injection), roles on every org route, cross-org access by ID, role escalation, API tokens,
+  invitation lifecycle. Found and fixed: invitation links could take over an address (b44f4f1); API tokens
+  outlived their creator's access and reached account routes (6d32f12).
 - [ ] Prometheus `/metrics`, `errorlens.yaml`, backups (§15).
 
 ### 16.1 Security hardening (continuous; nothing is unbreakable, so: layered defences + audits)
-- [ ] Route-by-route authorization matrix test: every endpoint × every role × another org's IDs.
+- [x] Route-by-route authorization matrix test: every endpoint × every role × another org's IDs
+  (`internal/api/authz_test.go`; extend it with every new route).
 - [ ] RLS coverage check: every tenant table has a policy (test fails when a new table lacks one).
 - [ ] Session security review: cookie flags, rotation on login/2FA/password change, revoke all sessions,
   list active sessions.
@@ -399,7 +402,8 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [ ] Content-Security-Policy and XSS review of every place event data is rendered.
 - [ ] SSRF review (webhooks, uptime checks, source map fetch): private ranges, redirects, DNS rebinding.
 - [ ] Dependency and image scanning in CI (govulncheck, npm audit, container scan); signed releases.
-- [ ] Secrets at rest: encryption key rotation; hashed API tokens with scopes and expiry.
+- [ ] Secrets at rest: encryption key rotation; API token scopes and expiry (tokens are hashed, tied to
+  their creator's current membership and role, and limited to organization routes).
 - [ ] Ingest abuse: per-key rate limits, inbound filters, spike protection.
 - [ ] External penetration test and a public security.txt / disclosure policy (needs the owner).
 
