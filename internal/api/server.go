@@ -148,6 +148,9 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/auth/mfa/setup", s.mfaSetup)
 			r.Post("/auth/mfa/confirm", s.mfaConfirm)
 			r.Post("/auth/mfa/disable", s.mfaDisable)
+			r.Get("/auth/sessions", s.listSessions)
+			r.Delete("/auth/sessions/{sessionID}", s.revokeSession)
+			r.Delete("/auth/sessions", s.revokeOtherSessionsHandler) // everywhere but here
 			r.Post("/organizations", s.createOrg)
 			r.Route("/admin", func(r chi.Router) {
 				r.Use(requireSuperuser)

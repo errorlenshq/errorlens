@@ -234,3 +234,39 @@ func TestSearchAndRollupsAreTenantScoped(t *testing.T) {
 		t.Fatal("org A wrote a rollup row into org B")
 	}
 }
+
+// Every table holding organization data must have row-level security turned on and a policy, so one
+// tenant's queries can never see another's rows. A new table without them fails here.
+func TestEveryTenantTableHasRowLevelSecurity(t *testing.T) {
+	d := testutil.NewDB(t)
+	rows, err := d.Pool.Query(context.Background(), `
+		SELECT c.relname, c.relrowsecurity, c.relkind,
+		       EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname),
+		       has_table_privilege('errorlens_app', c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'org_id' AND NOT a.attisdropped
+		WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+		  AND NOT c.relispartition`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	checked := 0
+	for rows.Next() {
+		var name string
+		var rls, policy, appAccess bool
+		var kind byte
+		if err := rows.Scan(&name, &rls, &kind, &policy, &appAccess); err != nil {
+			t.Fatal(err)
+		}
+		checked++
+		// RLS must be on; a policy is required unless the app role can't touch the table at all (org_keys)
+		if !rls || (!policy && appAccess) {
+			t.Errorf("table %s has org_id but row-level security=%v, policy=%v, app role access=%v", name, rls, policy, appAccess)
+		}
+	}
+	if checked < 10 {
+		t.Fatalf("only %d tenant tables found: the check isn't seeing the schema", checked)
+	}
+	t.Logf("%d tenant tables checked", checked)
+}

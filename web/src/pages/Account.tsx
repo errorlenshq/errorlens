@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api, User } from "../api";
+import { api, Session, User } from "../api";
+import { timeAgo } from "../ui";
 import { goToOrg } from "../router";
 
 export function AccountPage({ user, canCreateOrg, onChanged }: { user: User; canCreateOrg: boolean; onChanged: () => void }) {
@@ -9,6 +10,7 @@ export function AccountPage({ user, canCreateOrg, onChanged }: { user: User; can
       <p className="muted">{user.email}</p>
       <PasswordSection />
       <MFASection />
+      <SessionsSection />
       {canCreateOrg && <NewOrgSection onChanged={onChanged} />}
     </>
   );
@@ -108,5 +110,48 @@ function NewOrgSection({ onChanged }: { onChanged: () => void }) {
       <button>Create organization</button>
       {error && <p className="error">{error}</p>}
     </form>
+  );
+}
+
+// device turns a user agent into "Chrome on macOS".
+function device(ua: string): string {
+  if (!ua) return "Unknown device";
+  const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox"
+    : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : /curl|python|Go-http/i.test(ua) ? "Script" : "Browser";
+  const os = /Windows/.test(ua) ? "Windows" : /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS X/.test(ua) ? "macOS"
+    : /Android/.test(ua) ? "Android" : /Linux/.test(ua) ? "Linux" : "";
+  return os ? `${browser} on ${os}` : browser;
+}
+
+function SessionsSection() {
+  const [sessions, setSessions] = useState<Session[] | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => { api.sessions().then(setSessions).catch((e) => setError(e.message)); }, []);
+  useEffect(load, [load]);
+  const act = async (fn: () => Promise<unknown>) => {
+    setError("");
+    try { await fn(); load(); } catch (e) { setError((e as Error).message); }
+  };
+  const others = (sessions ?? []).filter((x) => !x.current).length;
+  return (
+    <section className="card">
+      <h2>Where you're signed in</h2>
+      <p className="muted small">Changing your password or two-factor settings signs out everywhere else too.</p>
+      <ul className="rows">
+        {sessions?.map((x) => (
+          <li key={x.id} className="row-item">
+            <strong>{device(x.userAgent)}</strong>
+            <span className="muted">{x.ip || "unknown address"}</span>
+            <span className="muted small" title={new Date(x.lastSeenAt).toLocaleString()}>active {timeAgo(x.lastSeenAt)}</span>
+            <span className="spacer" />
+            {x.current ? <span className="badge">this device</span> : (
+              <button className="ghost small" onClick={() => act(() => api.revokeSession(x.id))}>Sign out</button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {others > 0 && <button className="ghost" onClick={() => act(api.revokeOtherSessions)}>Sign out of {others} other session{others === 1 ? "" : "s"}</button>}
+      {error && <p className="error">{error}</p>}
+    </section>
   );
 }

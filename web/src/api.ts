@@ -74,6 +74,8 @@ export type BillingInfo = {
   billingEnabled: boolean; plans?: { id: string; label: string; quota: number }[];
   days: { day: string; accepted: number; dropped: number; logs: number }[];
 };
+export type Session = { id: string; createdAt: string; lastSeenAt: string; ip: string; userAgent: string; current: boolean };
+
 export type AdminPlan = { id: string; label: string; quota: number | null; note: string };
 export type AdminOrg = { id: string; name: string; slug: string; plan: string; quota: number | null; billingStatus: string; members: number; projects: number; usedThisMonth: number; createdAt: string };
 
@@ -162,6 +164,9 @@ export const api = {
   resetPassword: (token: string, password: string) => request<void>("POST", "/auth/password/reset", { token, password }),
   changePassword: (currentPassword: string, newPassword: string) => request<void>("POST", "/auth/password", { currentPassword, newPassword }),
   mfaStatus: () => request<{ enabled: boolean; recoveryCodesLeft: number }>("GET", "/auth/mfa"),
+  sessions: () => request<Session[]>("GET", "/auth/sessions"),
+  revokeSession: (id: string) => request<void>("DELETE", `/auth/sessions/${id}`),
+  revokeOtherSessions: () => request<void>("DELETE", "/auth/sessions"),
   mfaSetup: () => request<{ secret: string; uri: string }>("POST", "/auth/mfa/setup", {}),
   mfaConfirm: (code: string) => request<{ enabled: boolean; recoveryCodes: string[] }>("POST", "/auth/mfa/confirm", { code }),
   mfaDisable: (password: string) => request<void>("POST", "/auth/mfa/disable", { password }),

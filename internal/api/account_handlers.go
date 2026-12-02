@@ -351,6 +351,9 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	err = s.db.System(ctx, func(tx pgx.Tx) error {
+		if err := revokeOtherSessions(ctx, tx, u.ID, s.currentSession(r)); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, u.ID, newHash); err != nil {
 			return err
 		}
@@ -415,6 +418,9 @@ func (s *Server) mfaConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	err = s.db.System(ctx, func(tx pgx.Tx) error {
+		if err := revokeOtherSessions(ctx, tx, u.ID, s.currentSession(r)); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE users SET totp_secret = totp_pending, totp_pending = NULL, recovery_codes = $2 WHERE id = $1`, u.ID, hashes); err != nil {
 			return err
 		}
@@ -443,6 +449,9 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	err := s.db.System(ctx, func(tx pgx.Tx) error {
+		if err := revokeOtherSessions(ctx, tx, u.ID, s.currentSession(r)); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE users SET totp_secret = NULL, totp_pending = NULL, recovery_codes = '{}' WHERE id = $1`, u.ID); err != nil {
 			return err
 		}
