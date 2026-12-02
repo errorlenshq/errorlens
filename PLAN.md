@@ -375,3 +375,79 @@ errorlens/
 - Alert channels and rules on the hosted org (none configured yet).
 - External security review and bug bounty before promoting the hosted service widely.
 - Later features: merge/unmerge issues, session counts / crash-free rate, attachments, SAML (OIDC covers most identity providers).
+
+## 16. Feature roadmap: complete error monitoring (2026-12-03)
+
+Goal: everything a team needs to find, trace and fix an error quickly — the full feature set of the
+established hosted products, plus extras — collecting as much context as possible while scrubbing secrets
+before storage. Ordered by how much each item shortens the path from "an error happened" to "it's fixed".
+Each item ships with tests against a real Postgres (0 skipped) and docs.
+
+### 16.0 In flight (finish first)
+- [ ] Email providers for self-hosters: SMTP plus HTTP APIs (SendGrid, Resend, Amazon SES, Postmark,
+  Mailgun, Brevo); `errorlens email-test`; admin "send test email".
+- [ ] Deep tests: email sending, roles (owner/admin/member/viewer) on every route, invitations, cross-org
+  access by ID.
+- [ ] Prometheus `/metrics`, `errorlens.yaml`, backups (§15).
+
+### 16.1 Security hardening (continuous; nothing is unbreakable, so: layered defences + audits)
+- [ ] Route-by-route authorization matrix test: every endpoint × every role × another org's IDs.
+- [ ] RLS coverage check: every tenant table has a policy (test fails when a new table lacks one).
+- [ ] Session security review: cookie flags, rotation on login/2FA/password change, revoke all sessions,
+  list active sessions.
+- [ ] Org-enforced 2FA; login alerts for new devices; account lockout backoff.
+- [ ] Content-Security-Policy and XSS review of every place event data is rendered.
+- [ ] SSRF review (webhooks, uptime checks, source map fetch): private ranges, redirects, DNS rebinding.
+- [ ] Dependency and image scanning in CI (govulncheck, npm audit, container scan); signed releases.
+- [ ] Secrets at rest: encryption key rotation; hashed API tokens with scopes and expiry.
+- [ ] Ingest abuse: per-key rate limits, inbound filters, spike protection.
+- [ ] External penetration test and a public security.txt / disclosure policy (needs the owner).
+
+### 16.2 Issue workflow
+- [ ] Assignees (users, teams) and "assigned to me"; ownership rules (path/URL/tag → owner, auto-assign).
+- [ ] Comments and an activity timeline per issue (status changes, assignments, regressions, releases).
+- [ ] Priority (high/medium/low, set automatically from level and handled/unhandled, editable).
+- [ ] Archive with conditions: until escalating, for N events, for a duration, forever; escalation detection.
+- [ ] Resolve in next release / in a commit; regression detection against the resolving release.
+- [ ] Merge and unmerge issues; per-project grouping rules (fingerprint and stack-trace rules).
+- [ ] Search language (`is:`, `level:`, `release:`, `environment:`, `user.email:`, `tag:value`, `!`, ranges),
+  saved views, environment filter, bulk actions.
+- [ ] Per-issue tag distribution (top values with share), users affected, first/last release, sparklines.
+- [ ] Similar issues (by stack-trace shape).
+
+### 16.3 More data to trace errors
+- [ ] User feedback: API, browser widget, crash-report form; linked to the error and the trace.
+- [ ] Attachments (envelope `attachment` items): store, scrub-on-ingest limits, view and download.
+- [ ] Release health: sessions → crash-free users and sessions per release; adoption.
+- [ ] Web vitals (LCP, INP, CLS, TTFB) from the browser SDK; page performance views.
+- [ ] Performance issues detected from spans: N+1 queries, slow DB queries, consecutive HTTP calls,
+  large payloads, render-blocking assets.
+- [ ] Insights views: database queries, outgoing HTTP, caches, queues, LLM/AI calls (tokens, cost, latency).
+- [ ] Custom metrics (counters, gauges, distributions) with alerting.
+- [ ] Session replay (rrweb-based, privacy masking on by default) linked from errors.
+- [ ] Profiling (sampling profiles from SDKs), flame graphs, linked to slow transactions.
+- [ ] Deploy and commit tracking; suspect commits; source-code links from stack frames.
+- [ ] CSP / security-header violation reports as events.
+
+### 16.4 Explore and dashboards
+- [ ] Explore: query builder over errors, spans, logs and metrics (group by, aggregates, charts).
+- [ ] Dashboards with custom widgets (from Explore queries), shared per organization.
+- [ ] Stats and usage page (accepted/dropped/filtered by category and project).
+
+### 16.5 Alerts and integrations
+- [ ] Metric alerts (error rate, p95, crash-free rate, custom metrics) with warning/critical thresholds.
+- [ ] Integrations: GitHub and GitLab (repositories, suspect commits, create issue, stack links), Jira,
+  Linear, PagerDuty, Opsgenie, Microsoft Teams, Telegram; per-user notification settings.
+- [ ] Data forwarding (webhook, S3, Splunk-compatible HEC).
+
+### 16.6 Organization and access
+- [ ] Teams (project access per team), service accounts, org and personal tokens with scopes.
+- [ ] SAML 2.0 and SCIM provisioning (OIDC exists).
+- [ ] Close account / delete organization with export.
+
+### 16.7 Beyond (extras)
+- [ ] Opt-in root-cause and fix suggestions with the customer's own model key or a local model; never on
+  by default, never trained on customer data.
+- [ ] Error budgets / SLOs from issues and transactions.
+- [ ] Public status page from uptime monitors.
+- [ ] Mobile/native: ProGuard and dSYM symbolication, minidumps.
