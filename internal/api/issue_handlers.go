@@ -341,6 +341,14 @@ func (s *Server) listIssueEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	events := []eventSummary{}
 	err := s.db.InScope(r.Context(), scope(r), func(tx pgx.Tx) error {
+		// an issue of another organization is invisible here: say so, like every other route
+		var exists bool
+		if err := tx.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM issues WHERE id = $1)`, id).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return pgx.ErrNoRows
+		}
 		rows, err := tx.Query(r.Context(), `
 			SELECT id, timestamp, received_at, level, title, release, environment, tags, scrubbed
 			FROM events WHERE issue_id = $1 AND received_at < $2
@@ -360,6 +368,10 @@ func (s *Server) listIssueEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		return rows.Err()
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "issue not found")
+		return
+	}
 	if err != nil {
 		s.internalError(w, r, err)
 		return

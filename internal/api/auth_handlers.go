@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/mail"
+	"regexp"
 	"strings"
 	"time"
 
@@ -340,6 +341,12 @@ func (s *Server) clearCookie(w http.ResponseWriter) {
 	}
 }
 
+// tokenPath is what API tokens may reach: one organization's data.
+var tokenPath = regexp.MustCompile(`^/api/0/organizations/[a-z0-9-]+/`)
+
+// roleRank orders roles by what they may do.
+var roleRank = map[string]int{"viewer": 1, "member": 2, "admin": 3, "owner": 4}
+
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	if r.Context().Value(tokenKey) != nil {
 		writeError(w, http.StatusForbidden, "not available with API tokens")
@@ -377,21 +384,26 @@ func normalizeEmail(s string) (string, bool) {
 	return s, true
 }
 
-// tokenSession authenticates an API token. The request acts as the token's
-// creator (for audit records) with the token's own role, limited to its org.
+// tokenSession authenticates an API token. The request acts as the token's creator (for audit records),
+// limited to the token's organization, with the lower of the token's role and the creator's current role:
+// a token stops working when its creator leaves the organization, and loses rights when they do.
+// Tokens only reach organization data; account settings (password, two-factor, sessions, invitations)
+// need a signed-in person.
 func (s *Server) tokenSession(w http.ResponseWriter, r *http.Request, next http.Handler, token string) {
+	if !tokenPath.MatchString(r.URL.Path) {
+		writeError(w, http.StatusForbidden, "API tokens can only be used for organization data (/api/0/organizations/{org}/...)")
+		return
+	}
 	var t tokenAuth
 	var u User
-	var creator *uuid.UUID
+	var memberRole string
 	err := s.db.System(r.Context(), func(tx pgx.Tx) error {
-		if err := tx.QueryRow(r.Context(), `UPDATE api_tokens SET last_used_at = now() WHERE token_hash = $1
-			RETURNING org_id, role, created_by`, auth.HashToken(token)).Scan(&t.OrgID, &t.Role, &creator); err != nil {
-			return err
-		}
-		if creator != nil {
-			_ = tx.QueryRow(r.Context(), `SELECT id, email, name FROM users WHERE id = $1`, *creator).Scan(&u.ID, &u.Email, &u.Name)
-		}
-		return nil
+		return tx.QueryRow(r.Context(), `
+			UPDATE api_tokens t SET last_used_at = now()
+			FROM memberships m JOIN users u ON u.id = m.user_id
+			WHERE t.token_hash = $1 AND m.org_id = t.org_id AND m.user_id = t.created_by
+			RETURNING t.org_id, t.role, m.role, u.id, u.email, u.name`, auth.HashToken(token),
+		).Scan(&t.OrgID, &t.Role, &memberRole, &u.ID, &u.Email, &u.Name)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusUnauthorized, "invalid API token")
@@ -400,6 +412,9 @@ func (s *Server) tokenSession(w http.ResponseWriter, r *http.Request, next http.
 	if err != nil {
 		s.internalError(w, r, err)
 		return
+	}
+	if roleRank[memberRole] < roleRank[t.Role] {
+		t.Role = memberRole
 	}
 	if u.Email == "" {
 		u.Email = "api-token"

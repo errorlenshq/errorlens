@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/errorlenshq/errorlens/internal/db"
 	"io"
 	"log/slog"
 	"net/http"
@@ -36,6 +37,13 @@ func newEnvWith(t *testing.T, extra map[string]string) (*httptest.Server, func()
 // newEnvOpts also lets the test adjust the server (e.g. attach a mailer) before it starts serving.
 func newEnvOpts(t *testing.T, extra map[string]string, adjust func(*api.Server)) (*httptest.Server, func() *client) {
 	t.Helper()
+	srv, newClient, _ := newEnvDB(t, extra, adjust)
+	return srv, newClient
+}
+
+// newEnvDB also returns the database, for fixtures the API can't create directly.
+func newEnvDB(t *testing.T, extra map[string]string, adjust func(*api.Server)) (*httptest.Server, func() *client, *db.DB) {
+	t.Helper()
 	d := testutil.NewDB(t)
 	srv := httptest.NewUnstartedServer(nil)
 	srv.Start()
@@ -57,7 +65,7 @@ func newEnvOpts(t *testing.T, extra map[string]string, adjust func(*api.Server))
 	return srv, func() *client {
 		jar, _ := cookiejar.New(nil)
 		return &client{t: t, base: srv.URL, http: &http.Client{Jar: jar}}
-	}
+	}, d
 }
 
 func (c *client) do(method, path string, body any, headers ...string) (int, map[string]any, []any) {
