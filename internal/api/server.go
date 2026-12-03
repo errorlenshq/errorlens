@@ -222,6 +222,7 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/performance", s.listPerformance)
 				r.Get("/web-vitals", s.webVitals)
 				r.Get("/web-vitals/pageloads", s.pageLoads)
+				r.Get("/insights/{module}", s.insights)
 				r.Get("/transactions", s.listTransactions)
 				r.Get("/traces/{traceID}", s.getTrace)
 				r.Get("/monitors", s.listMonitors)

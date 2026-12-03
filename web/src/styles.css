@@ -500,3 +500,17 @@ button.small { font-size: 0.8rem; padding: 5px 12px; }
 .badge.perf { border-color: var(--accent); color: var(--accent); text-transform: none; }
 .perf-problem p { margin: 6px 0; }
 .perf-problem .waterfall { margin-top: 8px; }
+
+/* --- insights ------------------------------------------------------------------ */
+.insight-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.insight-stats strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.insight-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.insight-charts .card h2 { margin: 0 0 8px; font-weight: 600; }
+.insight-table { width: 100%; }
+.insight-cell { max-width: 520px; }
+.insight-cell button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; display: block; }
+.insight-table th button.on { font-weight: 700; text-decoration: underline; }
+.insight-group { white-space: pre-wrap; word-break: break-word; margin: 4px 0 0; }
+.page-head .segmented { flex-wrap: wrap; }
+.insight-table th { white-space: nowrap; }
+.insight-table td.nowrap { white-space: nowrap; }

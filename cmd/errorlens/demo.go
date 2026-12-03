@@ -199,6 +199,40 @@ func demoCmd(args []string) error {
 		}
 	}
 
+	// Backend requests over the last day using a cache, a payment API, a queue and a language model (Insights).
+	for i := 0; i < 60; i++ {
+		start := float64(now.Add(-time.Duration(rand.IntN(24*3600))*time.Second).UnixMilli()) / 1000
+		at := start + 0.005
+		var spans []any
+		span := func(op, desc string, dur float64, data map[string]any) {
+			spans = append(spans, map[string]any{"span_id": fmt.Sprintf("e%03d", len(spans)), "parent_span_id": "c0ffee0000000003", "op": op,
+				"description": desc, "start_timestamp": at, "timestamp": at + dur, "data": data})
+			at += dur + 0.002
+		}
+		user := 1000 + rand.IntN(50)
+		span("cache.get", fmt.Sprintf("session:%d", user), 0.001+rand.Float64()*0.002,
+			map[string]any{"cache.key": fmt.Sprintf("session:%d", user), "cache.hit": rand.IntN(5) > 0, "cache.item_size": 300 + rand.IntN(500), "cache.system": "redis"})
+		span("db", fmt.Sprintf("SELECT id, email FROM users WHERE id = %d", user), 0.002+rand.Float64()*0.01, map[string]any{"db.system": "postgresql"})
+		code := 200
+		if rand.IntN(12) == 0 {
+			code = 502
+		}
+		span("http.client", fmt.Sprintf("POST https://api.payments.example/v1/charges/%d", rand.IntN(99999)), 0.15+rand.ExpFloat64()*0.2,
+			map[string]any{"http.response.status_code": code, "http.response_content_length": 800 + rand.IntN(400)})
+		span("queue.publish", "emails", 0.003, map[string]any{"messaging.destination.name": "emails", "messaging.system": "redis"})
+		model := pick([]string{"small-chat-1", "large-chat-2"})
+		in, out := 300+rand.IntN(900), 50+rand.IntN(300)
+		span("gen_ai.chat", "chat "+model, 0.4+rand.ExpFloat64()*0.8, map[string]any{"gen_ai.request.model": model, "gen_ai.system": "example-ai",
+			"gen_ai.usage.input_tokens": in, "gen_ai.usage.output_tokens": out, "gen_ai.usage.cost": float64(in)*0.000001 + float64(out)*0.000004})
+		tx := map[string]any{"__type": "transaction", "type": "transaction", "event_id": strings.ReplaceAll(uuid.NewString(), "-", ""),
+			"transaction": "POST /api/checkout", "start_timestamp": start, "timestamp": at + 0.01, "release": pick(releases), "environment": "production",
+			"contexts": map[string]any{"trace": map[string]any{"trace_id": strings.ReplaceAll(uuid.NewString(), "-", ""), "span_id": "c0ffee0000000003", "op": "http.server", "status": "ok"}},
+			"spans":    spans}
+		if err := send(tx); err != nil {
+			return err
+		}
+	}
+
 	// Browser page loads with web vitals over the last two weeks; checkout is slow and product pages shift.
 	pages := []struct {
 		path          string

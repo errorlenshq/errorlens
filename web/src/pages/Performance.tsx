@@ -4,6 +4,7 @@ import { api, Project, TraceView, TxRow, TxSummary } from "../api";
 import { linkProps, setQuery, base, PAGE_SIZE } from "../router";
 import { Empty, formatCount, TimeAgo } from "../ui";
 import { WebVitalsView } from "./WebVitals";
+import { InsightsView, MODULES } from "./Insights";
 
 const offset = (d: number) => (d < 0 ? `−${ms(-d)}` : `+${ms(d)}`);
 export const ms = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(2)}s` : `${n.toFixed(n < 10 ? 1 : 0)}ms`);
@@ -14,13 +15,15 @@ export function PerformancePage({ org, search }: { org: string; search: string }
   const period = p.get("period") || "24h";
   const project = p.get("project") || "";
   const name = p.get("name") || "";
-  const view = p.get("view") === "vitals" ? "vitals" : "transactions";
+  const rawView = p.get("view") || "";
+  const module = MODULES.find((m) => m.key === rawView);
+  const view = rawView === "vitals" ? "vitals" : module ? "insights" : "transactions";
   const [projects, setProjects] = useState<Project[]>([]);
   const [rows, setRows] = useState<TxSummary[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => { api.projects(org).then(setProjects).catch(() => {}); }, [org]);
   useEffect(() => {
-    if (name || view === "vitals") return;
+    if (name || view !== "transactions") return;
     let current = true; // a newer period/project makes this response stale
     setRows(null);
     setError("");
@@ -32,12 +35,17 @@ export function PerformancePage({ org, search }: { org: string; search: string }
     <div className="page-head">
       <h1>Performance</h1>
       <div className="segmented" role="tablist">
-        <button role="tab" aria-selected={view === "transactions"} className={view === "transactions" ? "on" : ""} onClick={() => setQuery({ view: "", period: "", page: "", environment: "" })}>Transactions</button>
+        <button role="tab" aria-selected={view === "transactions"} className={view === "transactions" ? "on" : ""} onClick={() => setQuery({ view: "", period: "", page: "", environment: "", group: "", system: "", sort: "" })}>Transactions</button>
         <button role="tab" aria-selected={view === "vitals"} className={view === "vitals" ? "on" : ""} onClick={() => setQuery({ view: "vitals", period: "", name: "" })}>Web vitals</button>
+        {MODULES.map((m) => (
+          <button key={m.key} role="tab" aria-selected={module?.key === m.key} className={module?.key === m.key ? "on" : ""}
+            onClick={() => setQuery({ view: m.key, period: "", name: "", group: "", system: "", sort: "", page: "", environment: "" })}>{m.tab}</button>
+        ))}
       </div>
     </div>
   );
   if (view === "vitals") return <>{tabs}<WebVitalsView org={org} search={search} projects={projects} /></>;
+  if (module) return <>{tabs}<InsightsView org={org} search={search} projects={projects} module={module.key} /></>;
 
   const filters = (
     <div className="filters">

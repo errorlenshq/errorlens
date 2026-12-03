@@ -156,6 +156,16 @@ func Once(ctx context.Context, d *db.DB, now time.Time) error {
 			WHERE v.project_id = p.id AND v.day < ($1::timestamptz - make_interval(days => p.retention_days))::date`, now); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM span_hourly h USING projects p
+			WHERE h.project_id = p.id AND h.hour < $1::timestamptz - make_interval(days => p.retention_days)`, now); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM span_daily_hist d USING projects p
+			WHERE d.project_id = p.id AND d.day < ($1::timestamptz - make_interval(days => p.retention_days))::date`, now); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM monitor_checkins WHERE started_at < $1::timestamptz - interval '90 days'`, now); err != nil {
 			return err
 		}

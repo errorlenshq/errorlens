@@ -119,3 +119,12 @@ func TestDefaultsOff(t *testing.T) {
 		t.Fatalf("defaults off should not scrub: %s", out)
 	}
 }
+
+func TestTokenCountsKept(t *testing.T) {
+	ev := New(DefaultConfig).Event(map[string]any{"extra": map[string]any{
+		"gen_ai.usage.input_tokens": 120.0, "ai.prompt_tokens.used": 5.0, "gen_ai.usage.token": "abc", "refresh_token": 12.0}})
+	x := ev["extra"].(map[string]any)
+	if x["gen_ai.usage.input_tokens"] != 120.0 || x["ai.prompt_tokens.used"] != 5.0 || x["gen_ai.usage.token"] != Filtered || x["refresh_token"] != Filtered {
+		t.Errorf("scrubbed = %v", x)
+	}
+}

@@ -14,6 +14,8 @@ ErrorLens also reads every transaction's spans for slow patterns — N+1 queries
 
 For websites, the **Web vitals** tab shows how fast pages load and respond for real visitors: see [Web vitals](/docs/web-vitals/).
 
+The **Queries**, **Outgoing HTTP**, **Caches**, **Queues** and **AI calls** tabs add up the spans of all transactions: see [Insights](/docs/insights/).
+
 ## Turning it on
 
 Tracing is off until you choose a sample rate — the share of requests to record:

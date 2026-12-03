@@ -165,7 +165,7 @@ func FromSDKEvent(ev map[string]any) (*Transaction, error) {
 		if data, ok := m["data"].(map[string]any); ok {
 			sp.Data = map[string]string{}
 			for k, v := range data {
-				if len(sp.Data) < 20 {
+				if len(sp.Data) < 40 {
 					sp.Data[clip(k, 64)] = clip(fmt.Sprint(v), 500)
 				}
 			}
@@ -311,8 +311,28 @@ func Scrub(t *Transaction, s *scrub.Scrubber) {
 }
 
 func scrubValue(s *scrub.Scrubber, k, v string) string {
+	if usageCount(k, v) {
+		return v
+	}
 	m := s.Event(map[string]any{"extra": map[string]any{k: v}})
 	return fmt.Sprint(m["extra"].(map[string]any)[k])
+}
+
+// usageCount reports whether a value is an AI model's token count ("gen_ai.usage.input_tokens": 120), which
+// the secret scrubber would otherwise blank for its key containing "token".
+func usageCount(k, v string) bool {
+	if !strings.HasPrefix(k, "gen_ai.usage.") && !(strings.HasPrefix(k, "ai.") && strings.HasSuffix(k, "_tokens.used")) {
+		return false
+	}
+	if len(v) == 0 || len(v) > 12 {
+		return false
+	}
+	for _, c := range v {
+		if (c < '0' || c > '9') && c != '.' {
+			return false
+		}
+	}
+	return true
 }
 
 // Enqueue queues scrubbed transactions for storage.
@@ -350,6 +370,7 @@ func Store(d *db.DB) queue.Handler {
 			starts                                                = make([]time.Time, n)
 			durations                                             = make([]float64, n)
 			vitals                                                vitalRows
+			sr                                                    spanRows
 		)
 		for i, t := range stored {
 			tags, _ := json.Marshal(t.Tags)
@@ -362,6 +383,7 @@ func Store(d *db.DB) queue.Handler {
 			starts[i], durations[i], releases[i], envs[i] = t.Start, t.DurationMs, t.Release, t.Environment
 			tagsJSON[i], spansJSON[i], measJSON[i] = string(tags), string(spans), string(meas)
 			vitals.add(t)
+			sr.add(t)
 		}
 		detect := false
 		err := d.InScope(ctx, db.Scope{OrgID: job.OrgID}, func(tx pgx.Tx) error {
@@ -400,13 +422,13 @@ func Store(d *db.DB) queue.Handler {
 					JOIN ins ON ins.id = v.id
 					GROUP BY 3, 4, 5, 6, 7 ORDER BY 3, 4, 5, 6, 7
 					ON CONFLICT (project_id, day, page, environment, vital, bucket) DO UPDATE SET count = vitals_daily.count + EXCLUDED.count
-				)
+				)`+spanRollupSQL+`
 				INSERT INTO perf_daily_hist (org_id, project_id, name, day, bucket, count)
 				SELECT $1, $2, name, (start_ts AT TIME ZONE 'UTC')::date, perf_bucket(duration_ms), count(*)
 				FROM ins GROUP BY 3, 4, 5 ORDER BY 3, 4, 5
 				ON CONFLICT (project_id, name, day, bucket) DO UPDATE SET count = perf_daily_hist.count + EXCLUDED.count`,
-					job.OrgID, job.ProjectID, ids, traces, spanIDs, names, ops, statuses, starts, durations, releases, envs, tagsJSON, spansJSON, measJSON,
-					vitals.ids, vitals.pages, vitals.envs, vitals.days, vitals.vitals, vitals.buckets)
+					append([]any{job.OrgID, job.ProjectID, ids, traces, spanIDs, names, ops, statuses, starts, durations, releases, envs, tagsJSON, spansJSON, measJSON,
+						vitals.ids, vitals.pages, vitals.envs, vitals.days, vitals.vitals, vitals.buckets}, sr.args()...)...)
 				if err != nil {
 					return err
 				}

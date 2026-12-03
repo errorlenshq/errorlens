@@ -240,6 +240,8 @@ export const api = {
     request<WebVitals>("GET", `/organizations/${org}/web-vitals${qs(p)}`),
   pageLoads: (org: string, p: { project: string; page: string; period?: string; environment?: string; sort?: string; offset?: number }) =>
     request<PageLoad[]>("GET", `/organizations/${org}/web-vitals/pageloads${qs(p)}`),
+  insights: (org: string, module: InsightModule, p: { period?: string; project?: string; system?: string; group?: string; sort?: string }) =>
+    request<Insights>("GET", `/organizations/${org}/insights/${module}${qs(p)}`),
   monitors: (org: string) => request<Monitor[]>("GET", `/organizations/${org}/monitors`),
   monitor: (org: string, id: string, before?: string) =>
     request<{ monitor: Monitor; checkins: CheckIn[] }>("GET", `/organizations/${org}/monitors/${id}${qs({ before })}`),
@@ -345,3 +347,16 @@ export const api = {
   acceptInvite: (token: string, name: string, password: string) =>
     request<{ organization: string }>("POST", `/invitations/${token}/accept`, { name, password }),
 };
+
+export type InsightModule = "db" | "http" | "cache" | "queue" | "ai";
+export interface SpanTotals {
+  count: number; errors: number; clientErrors: number; sumMs: number; avgMs: number; p50: number; p95: number; perMinute: number;
+  hits: number; reads: number; bytes: number; waitMs: number; tokensIn: number; tokensOut: number; cost: number;
+}
+export interface Insights {
+  totals: SpanTotals;
+  series: (SpanTotals & { time: string })[];
+  systems: string[];
+  groups: (SpanTotals & { group: string; system: string })[];
+  transactions: (SpanTotals & { transaction: string; sampleTrace: string })[];
+}

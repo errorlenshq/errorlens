@@ -133,10 +133,20 @@ func (s *Scrubber) Event(ev map[string]any) map[string]any {
 	return ev
 }
 
+// tokenCount reports whether v is a number of AI model tokens ("gen_ai.usage.input_tokens": 120): a count,
+// not a secret, though its key contains "token".
+func tokenCount(key string, v any) bool {
+	if _, ok := v.(float64); !ok {
+		return false
+	}
+	k := strings.ToLower(key)
+	return strings.HasPrefix(k, "gen_ai.usage.") || (strings.HasPrefix(k, "ai.") && strings.HasSuffix(k, "_tokens.used"))
+}
+
 // walk scrubs v, which was found under key.
 func (s *Scrubber) walk(key string, v any) any {
 	if key != "" && s.sensitiveKey(key) {
-		if isEmpty(v) {
+		if isEmpty(v) || tokenCount(key, v) {
 			return v
 		}
 		s.Count++
