@@ -47,7 +47,7 @@ jobs:
       - name: Build binary
         run: CGO_ENABLED=0 go build -trimpath -o bin/errorlens ./cmd/errorlens
       - name: Known vulnerabilities in Go code and the standard library
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
       - name: Known vulnerabilities in npm dependencies
         run: |
           (cd web && npm audit --omit=dev --audit-level=high)
