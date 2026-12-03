@@ -39,6 +39,11 @@ export type Issue = {
   resolvedInRelease: string | null;
   archive: ArchiveState | null;
 };
+export type FeedbackItem = {
+  id: string; project: string; name: string; email: string; message: string; url: string; environment: string; release: string;
+  source: "widget" | "crash-report" | "api"; status: "new" | "resolved" | "spam"; receivedAt: string;
+  eventId: string | null; issueId: number | null; issueTitle: string | null;
+};
 export type ProjectRules = { ownership: string; grouping: string };
 export type SimilarIssue = { id: number; title: string; culprit: string; status: string; count: number; lastSeen: string; reasons: ("stack" | "location" | "type")[] };
 export type MergedIssue = { id: number; title: string; culprit: string; count: number; lastSeen: string };
@@ -234,6 +239,11 @@ export const api = {
   mergedIssues: (org: string, id: number) => request<MergedIssue[]>("GET", `/organizations/${org}/issues/${id}/merged`),
   unmergeIssue: (org: string, id: number, issue: number) =>
     request<{ id: number; events: number }>("POST", `/organizations/${org}/issues/${id}/unmerge`, { issue }),
+  feedback: (org: string, p: { status?: string; project?: string; query?: string; offset?: number }) =>
+    request<{ feedback: FeedbackItem[]; total: number }>("GET", `/organizations/${org}/feedback${qs(p)}`),
+  issueFeedback: (org: string, id: number) => request<FeedbackItem[]>("GET", `/organizations/${org}/issues/${id}/feedback`),
+  setFeedbackStatus: (org: string, id: string, status: FeedbackItem["status"]) => request<void>("PUT", `/organizations/${org}/feedback/${id}`, { status }),
+  deleteFeedback: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/feedback/${id}`),
   environments: (org: string) => request<string[]>("GET", `/organizations/${org}/environments`),
   savedSearches: (org: string) => request<SavedSearch[]>("GET", `/organizations/${org}/saved-searches`),
   saveSearch: (org: string, s: { name: string; query: string; sort: string; shared: boolean }) =>

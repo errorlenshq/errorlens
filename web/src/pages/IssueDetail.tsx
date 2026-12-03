@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, EventDetail, Issue, Payload, TagSummary } from "../api";
 import { Activity, IssueControls, MergedIssues, SimilarIssues, statusText } from "./IssueWorkflow";
+import { IssueFeedback } from "./Feedback";
 import { linkProps, base } from "../router";
 import { Bars, formatCount, Level, TimeAgo } from "../ui";
 
@@ -88,6 +89,7 @@ export function IssueDetailPage({ org, id, role, me }: { org: string; id: number
             )}
           </div>
           {event && <EventBody payload={event.payload} />}
+          <IssueFeedback org={org} issueId={issue.id} />
           <Activity org={org} issueId={issue.id} canComment={canEdit} me={me} isAdmin={role === "owner" || role === "admin"} refreshKey={changes} />
         </div>
 

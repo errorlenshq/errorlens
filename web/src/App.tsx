@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError, Organization, User } from "./api";
 import { IssueDetailPage } from "./pages/IssueDetail";
 import { IssuesPage } from "./pages/Issues";
+import { FeedbackPage } from "./pages/Feedback";
 import { ProjectsPage } from "./pages/Projects";
 import { AlertsPage } from "./pages/Alerts";
 import { LogsPage } from "./pages/Logs";
@@ -81,9 +82,9 @@ function ToDashboard({ session }: { session: Session }) {
 }
 
 // First path segments that are dashboard sections, not project slugs.
-const SECTIONS = new Set(["issues", "performance", "traces", "logs", "monitors", "releases", "projects", "alerts", "settings", "account", "admin"]);
+const SECTIONS = new Set(["issues", "feedback", "performance", "traces", "logs", "monitors", "releases", "projects", "alerts", "settings", "account", "admin"]);
 // Sections that can be scoped to one project: /<project>/<section>.
-const PROJECT_SECTIONS = new Set(["issues", "performance", "logs", "monitors", "releases"]);
+const PROJECT_SECTIONS = new Set(["issues", "feedback", "performance", "logs", "monitors", "releases"]);
 
 function Brand() {
   return (
@@ -225,6 +226,8 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
     page = <TracePage org={org.slug} traceId={rest[1]} />;
   } else if (section === "monitors") {
     page = rest[1] ? <MonitorDetailPage org={org.slug} id={rest[1]} role={org.role} /> : <MonitorsPage org={org.slug} role={org.role} project={scoped} />;
+  } else if (section === "feedback") {
+    page = <FeedbackPage org={org.slug} search={pageSearch} canEdit={org.role !== "viewer"} isAdmin={isAdmin} />;
   } else if (section === "logs") {
     page = <LogsPage org={org.slug} search={pageSearch} />;
   } else if (section === "releases") {
@@ -253,6 +256,7 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
         <a className="brand-link" {...linkProps(`${prefix}${projectPrefix}/issues`)}><Brand /></a>
         <nav className="nav">
           <a className={section === "issues" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/issues`)}>Issues</a>
+          <a className={section === "feedback" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/feedback`)}>Feedback</a>
           <a className={section === "performance" || section === "traces" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/performance`)}>Performance</a>
           <a className={section === "logs" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/logs`)}>Logs</a>
           <a className={section === "monitors" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/monitors`)}>Monitors</a>

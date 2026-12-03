@@ -103,6 +103,14 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Options("/api/{projectID}/store/", noContent)
 		r.Post("/api/{projectID}/envelope/", h.envelope)
 		r.Post("/api/{projectID}/store/", h.store)
+		// Content Security Policy violation reports (report-uri and the Reporting API).
+		r.Options("/api/{projectID}/security/", noContent)
+		r.Post("/api/{projectID}/security/", h.security)
+		// User feedback from your own forms, and the crash-report form SDKs open after an error.
+		r.Options("/api/{projectID}/feedback/", noContent)
+		r.Post("/api/{projectID}/feedback/", h.feedbackAPI)
+		r.Get("/api/embed/error-page/", h.errorPage)
+		r.Post("/api/embed/error-page/", h.errorPage)
 		// OpenTelemetry logs (OTLP/HTTP, protobuf or JSON). Authenticate with the
 		// DSN public key: "Authorization: Bearer <key>" or "x-errorlens-key: <key>".
 		r.Options("/v1/logs", noContent)
@@ -208,6 +216,12 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			if h.Monitors != nil && json.Unmarshal(it.Payload, &c) == nil {
 				if err := h.Monitors.RecordCheckIn(r.Context(), key.OrgID, key.ProjectID, c); err != nil {
 					h.Log.Debug("ingest: check-in rejected", "err", err)
+				}
+			}
+		case "feedback", "user_report":
+			if fb := feedbackFromItem(it); fb != nil {
+				if _, err := h.saveFeedback(r.Context(), key, fb); err != nil {
+					h.Log.Error("ingest: store feedback", "err", err)
 				}
 			}
 		case "log":

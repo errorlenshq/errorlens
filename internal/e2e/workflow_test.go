@@ -767,3 +767,48 @@ func (a *app) issueByID(t *testing.T, file string) int64 {
 	t.Fatalf("no KeyError in %s: %s", file, b)
 	return 0
 }
+
+func TestCSPReports(t *testing.T) {
+	a := newApp(t, false)
+	key, seq := a.bootstrap("javascript")
+	post := func(ctype, body string) int {
+		code, _ := a.req("POST", "/api/"+seq+"/security/?sentry_key="+key, []byte(body), map[string]string{"Content-Type": ctype})
+		return code
+	}
+	legacy := `{"csp-report":{"document-uri":"https://shop.example.com/cart","blocked-uri":"https://evil.example.net/x.js",` +
+		`"effective-directive":"script-src-elem","violated-directive":"script-src-elem","original-policy":"script-src 'self'",` +
+		`"disposition":"enforce","line-number":12,"source-file":"https://shop.example.com/app.js"}}`
+	for i := 0; i < 2; i++ {
+		if code := post("application/csp-report", legacy); code != 204 {
+			t.Fatalf("csp-report = %d", code)
+		}
+	}
+	modern := `[{"type":"csp-violation","url":"https://shop.example.com/","user_agent":"Mozilla/5.0","body":{` +
+		`"documentURL":"https://shop.example.com/","blockedURL":"inline","effectiveDirective":"style-src-attr","disposition":"report"}},` +
+		`{"type":"deprecation","body":{}},` +
+		`{"type":"csp-violation","body":{"blockedURL":"chrome-extension://abc/inject.js","effectiveDirective":"script-src"}}]`
+	if code := post("application/reports+json", modern); code != 204 {
+		t.Fatalf("reports+json = %d", code)
+	}
+	if code := post("application/csp-report", `{"nope":1}`); code != 400 {
+		t.Fatalf("bad report = %d", code)
+	}
+	if code, _ := a.req("POST", "/api/"+seq+"/security/?sentry_key=wrong", []byte(legacy), nil); code != 401 {
+		t.Fatalf("bad key = %d", code)
+	}
+
+	got := a.issueByTitle("Blocked 'script' from 'evil.example.net'")
+	if got.Count != 2 {
+		t.Fatalf("grouped csp = %d", got.Count)
+	}
+	inline := a.issueByTitle("Blocked unsafe inline 'style'")
+	if inline.Priority != "low" {
+		t.Errorf("csp priority = %s", inline.Priority)
+	}
+	if s := a.search("csp.directive:script-src-elem"); s != "Blocked 'script' from 'evil.example.net'" {
+		t.Errorf("csp tag search = %q", s)
+	}
+	if s := a.search("csp.blocked:abc"); s != "" {
+		t.Errorf("extension noise stored: %q", s)
+	}
+}

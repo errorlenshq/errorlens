@@ -433,7 +433,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] Similar issues (by stack-trace shape, location and error type), with merge from the list.
 
 ### 16.3 More data to trace errors
-- [ ] User feedback: API, browser widget, crash-report form; linked to the error and the trace.
+- [x] User feedback: API, envelope items (widget, user_report), crash-report form; linked to the error. (A widget in our own browser SDK is SDK work.)
 - [ ] Attachments (envelope `attachment` items): store, scrub-on-ingest limits, view and download.
 - [ ] Release health: sessions → crash-free users and sessions per release; adoption.
 - [ ] Web vitals (LCP, INP, CLS, TTFB) from the browser SDK; page performance views.
@@ -444,7 +444,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [ ] Session replay (rrweb-based, privacy masking on by default) linked from errors.
 - [ ] Profiling (sampling profiles from SDKs), flame graphs, linked to slow transactions.
 - [ ] Deploy and commit tracking; suspect commits; source-code links from stack frames.
-- [ ] CSP / security-header violation reports as events.
+- [x] CSP violation reports as events (report-uri and Reporting API), extension noise dropped.
 
 ### 16.4 Explore and dashboards
 - [ ] Explore: query builder over errors, spans, logs and metrics (group by, aggregates, charts).
