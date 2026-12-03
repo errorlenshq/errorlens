@@ -28,8 +28,8 @@ const processSQL = `
 		LIMIT 1
 	), ins AS (
 		INSERT INTO issues (org_id, project_id, hash, title, culprit, level, platform,
-		                    first_seen, last_seen, first_release, last_release, priority, user_count, stack_shape)
-		SELECT $1, $2, $5, $6, $7, $8, $9, $10, $10, $11, $11, $17, (COALESCE($18::text, '') <> '')::int, $19
+		                    first_seen, last_seen, first_release, last_release, priority, user_count, stack_shape, category)
+		SELECT $1, $2, $5, $6, $7, $8, $9, $10, $10, $11, $11, $17, (COALESCE($18::text, '') <> '')::int, $19, $20
 		WHERE NOT EXISTS (SELECT 1 FROM dup)
 		ON CONFLICT (project_id, hash) DO NOTHING
 		RETURNING id, true AS inserted, false AS regressed
@@ -254,6 +254,15 @@ type Job struct {
 	ReceivedAt time.Time      `json:"received_at"`
 	Scrubbed   int            `json:"scrubbed"`
 	Event      map[string]any `json:"event"`
+	// Category is "performance" for problems found in transactions; errors leave it empty.
+	Category string `json:"category,omitempty"`
+}
+
+func (j *Job) category() string {
+	if j.Category == "performance" {
+		return "performance"
+	}
+	return "error"
 }
 
 // Outcome describes what happened to an event's issue.
@@ -336,7 +345,7 @@ func (p *Processor) Process(ctx context.Context, job *Job) (Outcome, error) {
 			err := tx.QueryRow(ctx, processSQL,
 				job.OrgID, job.ProjectID, ev.ID, job.ReceivedAt, hash, ev.Title, ev.Culprit, ev.Level, ev.Platform,
 				ev.Timestamp, ev.Release, ev.Environment, tags, job.Scrubbed, payload, sealed,
-				InitialPriority(ev.Level, Unhandled(job.Event)), UserKey(job.Event), StackShape(ev),
+				InitialPriority(ev.Level, Unhandled(job.Event)), UserKey(job.Event), StackShape(ev), job.category(),
 			).Scan(&out.IssueID, &out.New, &out.Regressed, &dup)
 			if errors.Is(err, pgx.ErrNoRows) && attempt < 3 {
 				continue

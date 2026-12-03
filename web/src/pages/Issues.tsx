@@ -168,6 +168,7 @@ export function IssuesPage({ org, search, canEdit, isAdmin }: { org: string; sea
                   <div className="issue-title">
                     <Level level={is.level} />
                     <strong>{is.title}</strong>
+                    {is.category === "performance" && <span className="badge perf" title="Found in traces: slow, not failing">Performance</span>}
                     {is.priority !== "medium" && <span className={`badge p-${is.priority}`}>{is.priority}</span>}
                     {is.regressedAt && is.status === "unresolved" && <span className="badge warn">Regressed</span>}
                     {is.status !== "unresolved" && <span className="badge">{is.status === "ignored" ? "archived" : is.status}</span>}
@@ -268,6 +269,7 @@ const HELP: [string, string][] = [
   ["assigned:me", "assigned to you, to an email, or assigned:none"],
   ["level:error", "error, fatal, warning, info, debug"],
   ["priority:high", "high, medium or low"],
+  ["category:performance", "slow patterns found in traces; category:error for errors"],
   ["release:2.4.*", "seen in a release; * matches anything"],
   ["environment:production", "seen in an environment (env: for short)"],
   ["browser:Chrome", "any tag, as key:value"],

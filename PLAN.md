@@ -437,8 +437,8 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] Attachments (envelope `attachment` items): stored (encrypted with a key), size limits, per-project switch, safe download and text preview.
 - [x] Release health: sessions → crash-free users and sessions per release; adoption. (Session tracking in our own SDKs is SDK work.)
 - [x] Web vitals (LCP, INP, CLS, FCP, TTFB) from the browser SDK; page performance views with a performance score.
-- [ ] Performance issues detected from spans: N+1 queries, slow DB queries, consecutive HTTP calls,
-  large payloads, render-blocking assets.
+- [x] Performance issues detected from spans: N+1 queries, slow DB queries, consecutive HTTP calls,
+  large payloads, render-blocking assets. (Database spans in our own SDKs are SDK work.)
 - [ ] Insights views: database queries, outgoing HTTP, caches, queues, LLM/AI calls (tokens, cost, latency).
 - [ ] Custom metrics (counters, gauges, distributions) with alerting.
 - [ ] Session replay (rrweb-based, privacy masking on by default) linked from errors.

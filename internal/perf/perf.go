@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -19,6 +20,7 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 
 	"github.com/errorlenshq/errorlens/internal/db"
+	"github.com/errorlenshq/errorlens/internal/process"
 	"github.com/errorlenshq/errorlens/internal/queue"
 	"github.com/errorlenshq/errorlens/internal/scrub"
 )
@@ -248,6 +250,16 @@ func FromOTLP(req *coltrace.ExportTraceServiceRequest) []*Transaction {
 			}
 			if q, ok := sp.Data["db.statement"]; ok {
 				sp.Op, sp.Description = "db", clip(q, 1000)
+			} else if q, ok := sp.Data["db.query.text"]; ok {
+				sp.Op, sp.Description = "db", clip(q, 1000)
+			} else if method := first(sp.Data["http.request.method"], sp.Data["http.method"]); method != "" && sp.Op == "client" {
+				sp.Op = "http.client"
+				if u := first(sp.Data["url.full"], sp.Data["http.url"]); u != "" {
+					sp.Description = clip(method+" "+u, 1000)
+				}
+				if n := first(sp.Data["http.response.body.size"], sp.Data["http.response_content_length"]); n != "" {
+					sp.Data["http.response_content_length"] = n
+				}
 			}
 			t.Spans = append(t.Spans, sp)
 			queue = append(queue, children[id]...)
@@ -351,8 +363,13 @@ func Store(d *db.DB) queue.Handler {
 			tagsJSON[i], spansJSON[i], measJSON[i] = string(tags), string(spans), string(meas)
 			vitals.add(t)
 		}
-		return d.InScope(ctx, db.Scope{OrgID: job.OrgID}, func(tx pgx.Tx) error {
+		detect := false
+		err := d.InScope(ctx, db.Scope{OrgID: job.OrgID}, func(tx pgx.Tx) error {
 			if n > 0 {
+				if err := tx.QueryRow(ctx, `SELECT detect_performance_issues FROM projects WHERE id = $1`, job.ProjectID).Scan(&detect); err != nil &&
+					!errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
 				// the vitals of a transaction count only if the transaction was new (not an SDK resend)
 				_, err := tx.Exec(ctx, `
 				WITH ins AS (
@@ -406,6 +423,10 @@ func Store(d *db.DB) queue.Handler {
 			}
 			return nil
 		})
+		if err != nil || !detect {
+			return err
+		}
+		return enqueueProblems(ctx, d, job.OrgID, job.ProjectID, stored)
 	}
 }
 
@@ -427,4 +448,22 @@ func (r *vitalRows) add(t Transaction) {
 		r.vitals = append(r.vitals, k)
 		r.buckets = append(r.buckets, Bucket(k, x))
 	}
+}
+
+// enqueueProblems sends the performance problems found in stored transactions to the issue pipeline.
+// An event whose id was already processed (a resent transaction) is dropped there as a duplicate.
+func enqueueProblems(ctx context.Context, d *db.DB, org, project uuid.UUID, txs []Transaction) error {
+	now := time.Now()
+	for i := range txs {
+		for _, p := range Detect(&txs[i]) {
+			if !problemLimit.allow(project, p.Fingerprint, now) {
+				continue
+			}
+			if _, err := queue.Enqueue(ctx, d.Pool, process.JobKind, process.Job{OrgID: org, ProjectID: project, ReceivedAt: now.UTC(),
+				Event: p.Event(&txs[i]), Category: "performance"}, time.Time{}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

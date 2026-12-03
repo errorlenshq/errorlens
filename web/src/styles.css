@@ -495,3 +495,8 @@ button.small { font-size: 0.8rem; padding: 5px 12px; }
   .vitals-head { grid-template-columns: 1fr; }
   .vital-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* performance issues */
+.badge.perf { border-color: var(--accent); color: var(--accent); text-transform: none; }
+.perf-problem p { margin: 6px 0; }
+.perf-problem .waterfall { margin-top: 8px; }

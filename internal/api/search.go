@@ -209,6 +209,20 @@ func termCond(t searchTerm, me uuid.UUID, now time.Time, arg func(any) string, o
 		}
 		return strings.Join(parts, " OR "), nil
 
+	case "category", "issue.category", "issue.type":
+		var parts []string
+		for _, v := range t.values {
+			switch v = strings.ToLower(v); v {
+			case "error", "errors":
+				parts = append(parts, "i.category = 'error'")
+			case "performance":
+				parts = append(parts, "i.category = 'performance'")
+			default:
+				return "", badSearch("%s:%s isn't a category; use error or performance", t.key, v)
+			}
+		}
+		return strings.Join(parts, " OR "), nil
+
 	case "assigned", "assigned_to", "assignee":
 		var parts []string
 		var emails []string

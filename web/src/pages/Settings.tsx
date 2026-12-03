@@ -77,7 +77,7 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
         name: ps.name, platform: ps.platform, retentionDays: ps.retentionDays, scrubDefaults: ps.scrubDefaults,
         scrubIp: ps.scrubIp, sensitiveFields: list(sensitive), safeFields: list(safe),
         filters: { ...ps.filters, errorMessages: lines(filterMessages), releases: lines(filterReleases) },
-        storeAttachments: ps.storeAttachments,
+        storeAttachments: ps.storeAttachments, detectPerformanceIssues: ps.detectPerformanceIssues,
       });
       setMsg("Saved.");
     } catch (err) { setError((err as Error).message); }
@@ -120,6 +120,12 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
         <label className="inline">
           <input type="checkbox" checked={ps.storeAttachments} onChange={(e) => setPs({ ...ps, storeAttachments: e.target.checked })} />
           Store files the SDK attaches to errors (log files, screenshots). Files can&apos;t be scrubbed, so turn this off if they may hold personal data.
+        </label>
+
+        <h2>Performance issues</h2>
+        <label className="inline">
+          <input type="checkbox" checked={ps.detectPerformanceIssues} onChange={(e) => setPs({ ...ps, detectPerformanceIssues: e.target.checked })} />
+          Find slow patterns in traces (N+1 queries, slow queries, consecutive HTTP calls, large responses, render-blocking assets) and open issues for them
         </label>
 
         <h2>Inbound filters</h2>

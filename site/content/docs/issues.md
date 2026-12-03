@@ -20,6 +20,8 @@ Your apps may send thousands of error events, but most of them are the same few 
 - sort by **Last seen**, **First seen**, **Events**, **Users** or **Priority**
 - [search](#search) with filters like `level:error release:2.4.*`, or plain words for the title and location
 
+Slow patterns found in traces, such as N+1 queries, appear here too, marked **Performance**: see [Performance issues](/docs/performance-issues/).
+
 Each row shows the error type and message, the culprit (the function where it was raised), the project, its priority and assignee, when it was last and first seen, a graph of the last 24 hours, the total number of events and the number of users affected.
 
 ### Users affected
@@ -38,6 +40,7 @@ Type plain words to search issue titles and locations, or filters written as `ke
 | `assigned:me`, `assigned:ann@example.com`, `assigned:none` | who is assigned |
 | `level:error` | the level: `fatal`, `error`, `warning`, `info`, `debug` |
 | `priority:high` | the priority: `high`, `medium`, `low` |
+| `category:performance` | [performance issues](/docs/performance-issues/) found in traces; `category:error` for errors |
 | `project:checkout-api` | the project's slug |
 | `environment:production` (or `env:`) | issues seen in that environment |
 | `release:2.4.1` | issues seen in that release |

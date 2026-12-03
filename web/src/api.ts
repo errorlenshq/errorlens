@@ -25,6 +25,7 @@ export type Issue = {
   culprit: string;
   level: string;
   platform: string;
+  category: "error" | "performance";
   status: IssueStatus;
   firstSeen: string;
   lastSeen: string;
@@ -77,6 +78,7 @@ export type ProjectSettings = {
   filters: InboundFilters;
   keys: ProjectKey[];
   storeAttachments: boolean;
+  detectPerformanceIssues: boolean;
 };
 export type AlertChannel = { id: string; kind: "email" | "slack" | "discord" | "webhook"; name: string; target: string; hasSecret: boolean; enabled: boolean; createdAt: string };
 export type AlertRule = {

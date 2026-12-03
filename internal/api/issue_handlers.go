@@ -23,6 +23,7 @@ type Issue struct {
 	Culprit      string     `json:"culprit"`
 	Level        string     `json:"level"`
 	Platform     string     `json:"platform"`
+	Category     string     `json:"category"` // error or performance
 	Status       string     `json:"status"`
 	FirstSeen    time.Time  `json:"firstSeen"`
 	LastSeen     time.Time  `json:"lastSeen"`
@@ -52,7 +53,7 @@ const issueColumns = `i.id, p.slug, i.title, i.culprit, i.level, i.platform, i.s
 	LEAST(i.first_seen, q.first_seen), GREATEST(i.last_seen, q.last_seen), i.times_seen + COALESCE(q.n, 0),
 	i.first_release, i.last_release, i.regressed_at, i.priority, i.assignee_id, COALESCE(au.name, ''), COALESCE(au.email, ''),
 	i.resolved_in_release, i.ignore_until, i.ignore_until_times_seen, i.ignore_until_escalating,
-	i.user_count + COALESCE(q.users, 0)`
+	i.user_count + COALESCE(q.users, 0), i.category`
 
 const issueFrom = `issues i JOIN projects p ON p.id = i.project_id LEFT JOIN (` + pendingCounts + `) q ON q.issue_id = i.id
 	LEFT JOIN users au ON au.id = i.assignee_id`
@@ -68,7 +69,7 @@ func scanIssue(row pgx.Row, is *Issue) error {
 	err := row.Scan(&is.ID, &is.ProjectSlug, &is.Title, &is.Culprit, &is.Level, &is.Platform, &is.Status,
 		&is.FirstSeen, &is.LastSeen, &is.TimesSeen, &is.FirstRelease, &is.LastRelease, &is.RegressedAt,
 		&is.Priority, &assignee, &name, &email, &is.ResolvedInRelease, &a.Until, &a.UntilTimesSeen, &a.UntilEscalating,
-		&is.UserCount)
+		&is.UserCount, &is.Category)
 	if assignee != nil {
 		is.Assignee = &activityUser{ID: *assignee, Name: name, Email: email}
 	}

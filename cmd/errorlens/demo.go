@@ -174,6 +174,31 @@ func demoCmd(args []string) error {
 		}
 	}
 
+	// Slow patterns for performance issues: an order list that loads each order's items one query at a
+	// time, and a report with a slow query.
+	for i := 0; i < 3; i++ {
+		start := float64(now.Add(-time.Duration(rand.IntN(3000))*time.Second).UnixMilli()) / 1000
+		var spans []any
+		at := start + 0.005
+		for j := 0; j < 12; j++ {
+			d := 0.008 + rand.Float64()*0.006
+			spans = append(spans, map[string]any{"span_id": fmt.Sprintf("e%02d", j), "parent_span_id": "c0ffee0000000002", "op": "db.query",
+				"description":     fmt.Sprintf("SELECT id, sku, qty, price FROM order_items WHERE order_id = %d", 5000+rand.IntN(4000)),
+				"start_timestamp": at, "timestamp": at + d})
+			at += d + 0.001
+		}
+		spans = append(spans, map[string]any{"span_id": "f01", "parent_span_id": "c0ffee0000000002", "op": "db.query",
+			"description":     "SELECT date_trunc('day', created_at), sum(total) FROM orders WHERE created_at > '2026-01-01' GROUP BY 1",
+			"start_timestamp": at, "timestamp": at + 1.4})
+		tx := map[string]any{"__type": "transaction", "type": "transaction", "event_id": strings.ReplaceAll(uuid.NewString(), "-", ""),
+			"transaction": "GET /api/orders", "start_timestamp": start, "timestamp": at + 1.45, "release": pick(releases), "environment": "production",
+			"contexts": map[string]any{"trace": map[string]any{"trace_id": strings.ReplaceAll(uuid.NewString(), "-", ""), "span_id": "c0ffee0000000002", "op": "http.server", "status": "ok"}},
+			"spans":    spans}
+		if err := send(tx); err != nil {
+			return err
+		}
+	}
+
 	// Browser page loads with web vitals over the last two weeks; checkout is slow and product pages shift.
 	pages := []struct {
 		path          string

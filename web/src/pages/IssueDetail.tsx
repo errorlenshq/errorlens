@@ -88,7 +88,7 @@ export function IssueDetailPage({ org, id, role, me }: { org: string; id: number
               <span className="muted">Loading event…</span>
             )}
           </div>
-          {event && <EventBody payload={event.payload} />}
+          {event && <EventBody payload={event.payload} org={org} />}
           {event && event.attachments?.length > 0 && <Attachments org={org} list={event.attachments} />}
           <IssueFeedback org={org} issueId={issue.id} />
           <Activity org={org} issueId={issue.id} canComment={canEdit} me={me} isAdmin={role === "owner" || role === "admin"} refreshKey={changes} />
@@ -143,13 +143,15 @@ function exceptionsOf(p: Payload): ExceptionValue[] {
   return st ? [{ stacktrace: st }] : [];
 }
 
-function EventBody({ payload }: { payload: Payload }) {
+function EventBody({ payload, org }: { payload: Payload; org: string }) {
   const exceptions = exceptionsOf(payload);
+  const perf: Payload | undefined = payload.contexts?.performance;
   const message = typeof payload.message === "string" ? payload.message : payload.logentry?.formatted ?? payload.message?.formatted ?? payload.logentry?.message;
   const crumbs: Payload[] = payload.breadcrumbs?.values ?? [];
   return (
     <>
-      {message && (
+      {perf && <PerformanceProblem perf={perf} traceId={payload.contexts?.trace?.trace_id} org={org} />}
+      {message && !perf && (
         <section className="card">
           <h2>Message</h2>
           <pre className="message">{message}</pre>
@@ -169,12 +171,41 @@ function EventBody({ payload }: { payload: Payload }) {
       {payload.request && <RequestSection req={payload.request} />}
       <KeyValueSection title="User" data={payload.user} />
       <KeyValueSection title="Tags" data={payload.tags && !Array.isArray(payload.tags) ? payload.tags : Object.fromEntries(payload.tags ?? [])} />
-      {payload.contexts && Object.entries(payload.contexts as Record<string, Payload>).map(([k, v]) => (
+      {payload.contexts && Object.entries(payload.contexts as Record<string, Payload>).filter(([k]) => k !== "performance").map(([k, v]) => (
         <KeyValueSection key={k} title={`Context: ${k}`} data={v} />
       ))}
       <KeyValueSection title="Additional data" data={payload.extra} />
       <KeyValueSection title="SDK" data={payload.sdk ? { name: payload.sdk.name, version: payload.sdk.version } : undefined} />
     </>
+  );
+}
+
+/** A performance problem found in a trace: what is slow, why it matters, and the spans involved. */
+function PerformanceProblem({ perf, traceId, org }: { perf: Payload; traceId?: string; org: string }) {
+  const spans: Payload[] = Array.isArray(perf.spans) ? perf.spans : [];
+  const msf = (n: unknown) => (typeof n === "number" ? (n >= 1000 ? `${(n / 1000).toFixed(2)}s` : `${n.toFixed(n < 10 ? 1 : 0)}ms`) : "—");
+  const max = Math.max(1, ...spans.map((s) => (typeof s.duration_ms === "number" ? s.start_ms + s.duration_ms : 0)));
+  return (
+    <section className="card perf-problem">
+      <h2>{String(perf.title ?? "Performance problem")}</h2>
+      <pre className="message">{String(perf.subject ?? "")}</pre>
+      <p>{String(perf.detail ?? "")}</p>
+      <p className="muted small">
+        In <span className="mono">{String(perf.transaction ?? "")}</span>: {msf(perf.problem_ms)} of {msf(perf.transaction_ms)}
+        {traceId && <> · <a className="link" {...linkProps(`${base(org)}/traces/${encodeURIComponent(String(traceId))}`)}>View trace</a></>}
+      </p>
+      {spans.length > 0 && (
+        <div className="waterfall">
+          {spans.map((s, i) => (
+            <div key={i} className="wf-row span" title={String(s.description ?? "")}>
+              <span className="wf-label mono"><span className="muted">{String(s.op ?? "")}</span> {String(s.description ?? "")}</span>
+              <span className="wf-track"><span className="wf-bar span-bar" style={{ left: `${(Number(s.start_ms) / max) * 100}%`, width: `${Math.max(0.3, (Number(s.duration_ms) / max) * 100)}%` }} /></span>
+              <span className="wf-dur">{msf(s.duration_ms)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
