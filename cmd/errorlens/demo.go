@@ -174,6 +174,42 @@ func demoCmd(args []string) error {
 		}
 	}
 
+	// Browser page loads with web vitals over the last two weeks; checkout is slow and product pages shift.
+	pages := []struct {
+		path          string
+		lcp, cls, inp float64
+	}{{"/", 1400, 0.02, 120}, {"/products/%d", 2300, 0.18, 160}, {"/cart", 1900, 0.04, 210}, {"/checkout", 3600, 0.05, 420}}
+	pageloads := 0
+	for i := 0; i < 400; i++ {
+		pg := pages[rand.IntN(len(pages))]
+		path := pg.path
+		if strings.Contains(path, "%d") {
+			path = fmt.Sprintf(path, 1000+rand.IntN(9000))
+		}
+		start := float64(now.Add(-time.Duration(rand.IntN(14*24*3600))*time.Second).UnixMilli()) / 1000
+		spread := func(base float64) float64 { return base * (0.45 + rand.ExpFloat64()*0.6) }
+		lcp, fcp, ttfb := spread(pg.lcp), spread(pg.lcp*0.55), spread(pg.lcp*0.15)
+		trace := strings.ReplaceAll(uuid.NewString(), "-", "")
+		tx := map[string]any{"__type": "transaction", "type": "transaction", "event_id": strings.ReplaceAll(uuid.NewString(), "-", ""),
+			"transaction": path, "start_timestamp": start, "timestamp": start + lcp/1000 + 0.4, "release": pick(releases), "environment": "production",
+			"contexts": map[string]any{"trace": map[string]any{"trace_id": trace, "span_id": "a0a0a0a0a0a0a0a0", "op": "pageload", "status": "ok"}},
+			"measurements": map[string]any{
+				"lcp": map[string]any{"value": lcp, "unit": "millisecond"}, "fcp": map[string]any{"value": fcp, "unit": "millisecond"},
+				"ttfb": map[string]any{"value": ttfb, "unit": "millisecond"}, "cls": map[string]any{"value": spread(pg.cls), "unit": ""},
+			},
+			"spans": []any{map[string]any{"span_id": "b1", "parent_span_id": "a0a0a0a0a0a0a0a0", "op": "browser", "description": "request", "start_timestamp": start + 0.01, "timestamp": start + ttfb/1000}}}
+		items := []any{tx}
+		if rand.IntN(3) > 0 { // INP, when the visitor interacted
+			items = append(items, map[string]any{"__type": "span", "op": "ui.interaction.click", "description": "button", "start_timestamp": start + 3, "timestamp": start + 3.2,
+				"release": tx["release"], "environment": "production", "data": map[string]any{"transaction": path},
+				"measurements": map[string]any{"inp": map[string]any{"value": spread(pg.inp), "unit": "millisecond"}}})
+		}
+		if err := send(items...); err != nil {
+			return err
+		}
+		pageloads++
+	}
+
 	// Cron monitors via check-ins with config (creates the monitors).
 	for _, c := range []struct {
 		slug, sched string
@@ -234,6 +270,7 @@ func demoCmd(args []string) error {
 		}
 	}
 
-	fmt.Printf("Sent %d errors with traces and logs, 120 transactions, %d sessions and 2 cron check-ins to project %s.\n", sent, sessions, project)
+	fmt.Printf("Sent %d errors with traces and logs, %d transactions, %d page loads with web vitals, %d sessions and 2 cron check-ins to project %s.\n",
+		sent, 120, pageloads, sessions, project)
 	return nil
 }

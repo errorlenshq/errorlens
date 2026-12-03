@@ -124,8 +124,18 @@ export type AdminOrg = { id: string; name: string; slug: string; plan: string; q
 export type TxSummary = { name: string; project: string; op: string; count: number; p50: number; p95: number; avg: number; failureRate: number; perMinute: number };
 export type TxRow = { id: string; traceId: string; name: string; project: string; op: string; status: string; start: string; durationMs: number; release: string; environment: string; tags: Record<string, string> };
 export type Span = { spanId: string; parentId?: string; op: string; description: string; status?: string; startMs: number; durationMs: number; data?: Record<string, string> };
+export type VitalKey = "lcp" | "inp" | "cls" | "fcp" | "ttfb";
+export type VitalMeta = { key: VitalKey; name: string; unit: "ms" | ""; good: number; poor: number; weight: number };
+export type VitalStat = { p75: number; count: number; good: number; meh: number; poor: number };
+export type VitalsSummary = { vitals: Partial<Record<VitalKey, VitalStat>>; score: number | null; pageloads: number };
+export type WebVitals = {
+  vitals: VitalMeta[]; overall: VitalsSummary; environments: string[];
+  series: { day: string; p75: Partial<Record<VitalKey, number>>; score: number | null }[];
+  pages: (VitalsSummary & { project: string; page: string })[];
+};
+export type PageLoad = { id: string; traceId: string; start: string; durationMs: number; release: string; measurements: Partial<Record<VitalKey, number>>; tags: Record<string, string> };
 export type TraceView = {
-  traceId: string; transactions: (TxRow & { spans: Span[] })[];
+  traceId: string; transactions: (TxRow & { spans: Span[]; measurements?: Partial<Record<VitalKey, number>> })[];
   errors: { issueId: number; eventId: string; title: string; level: string; timestamp: string }[]; logs: LogLine[];
 };
 export type Monitor = {
@@ -224,6 +234,10 @@ export const api = {
   transactions: (org: string, p: { name: string; period?: string; project?: string; sort?: string; offset?: number }) =>
     request<TxRow[]>("GET", `/organizations/${org}/transactions${qs(p)}`),
   trace: (org: string, id: string) => request<TraceView>("GET", `/organizations/${org}/traces/${id}`),
+  webVitals: (org: string, p: { period?: string; project?: string; environment?: string; page?: string }) =>
+    request<WebVitals>("GET", `/organizations/${org}/web-vitals${qs(p)}`),
+  pageLoads: (org: string, p: { project: string; page: string; period?: string; environment?: string; sort?: string; offset?: number }) =>
+    request<PageLoad[]>("GET", `/organizations/${org}/web-vitals/pageloads${qs(p)}`),
   monitors: (org: string) => request<Monitor[]>("GET", `/organizations/${org}/monitors`),
   monitor: (org: string, id: string, before?: string) =>
     request<{ monitor: Monitor; checkins: CheckIn[] }>("GET", `/organizations/${org}/monitors/${id}${qs({ before })}`),

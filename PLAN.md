@@ -436,7 +436,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] User feedback: API, envelope items (widget, user_report), crash-report form; linked to the error. (A widget in our own browser SDK is SDK work.)
 - [x] Attachments (envelope `attachment` items): stored (encrypted with a key), size limits, per-project switch, safe download and text preview.
 - [x] Release health: sessions → crash-free users and sessions per release; adoption. (Session tracking in our own SDKs is SDK work.)
-- [ ] Web vitals (LCP, INP, CLS, TTFB) from the browser SDK; page performance views.
+- [x] Web vitals (LCP, INP, CLS, FCP, TTFB) from the browser SDK; page performance views with a performance score.
 - [ ] Performance issues detected from spans: N+1 queries, slow DB queries, consecutive HTTP calls,
   large payloads, render-blocking assets.
 - [ ] Insights views: database queries, outgoing HTTP, caches, queues, LLM/AI calls (tokens, cost, latency).

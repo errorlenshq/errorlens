@@ -220,6 +220,8 @@ func (s *Server) Handler() http.Handler {
 
 				r.Get("/logs", s.listLogs)
 				r.Get("/performance", s.listPerformance)
+				r.Get("/web-vitals", s.webVitals)
+				r.Get("/web-vitals/pageloads", s.pageLoads)
 				r.Get("/transactions", s.listTransactions)
 				r.Get("/traces/{traceID}", s.getTrace)
 				r.Get("/monitors", s.listMonitors)

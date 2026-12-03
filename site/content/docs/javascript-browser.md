@@ -73,7 +73,7 @@ Avoid putting names or email addresses here unless your privacy policy allows it
 ErrorLens.init({ dsn: "…", tracesSampleRate: 0.1 });
 ```
 
-This records each page load (with network timing, resources and web vitals such as LCP and CLS), each route change in single-page apps, and the `fetch`/XHR calls made along the way. Requests to your own origin carry a `traceparent` header, so they join the same trace as your backend. To include API calls to other origins, list them in `tracePropagationTargets` (the API must allow the `traceparent` and `tracestate` headers in CORS).
+This records each page load (with network timing, resources and [web vitals](/docs/web-vitals/): LCP, FCP, CLS, TTFB, and INP when the visitor leaves), each route change in single-page apps, and the `fetch`/XHR calls made along the way. Requests to your own origin carry a `traceparent` header, so they join the same trace as your backend. To include API calls to other origins, list them in `tracePropagationTargets` (the API must allow the `traceparent` and `tracestate` headers in CORS).
 
 ## Logs
 

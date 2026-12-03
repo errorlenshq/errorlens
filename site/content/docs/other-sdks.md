@@ -21,7 +21,7 @@ That covers Go, Java and Kotlin, PHP and Laravel, Ruby and Rails, .NET, Rust, El
 | Data the SDK sends | What ErrorLens does |
 |---|---|
 | Errors and messages | Grouped into [issues](/docs/issues/) |
-| Transactions and spans | Shown on [Performance](/docs/performance/) |
+| Transactions and spans | Shown on [Performance](/docs/performance/); page-load `measurements` and INP spans under [Web vitals](/docs/web-vitals/) |
 | Log records | Shown on [Logs](/docs/logs/) |
 | Cron check-ins | Update [cron monitors](/docs/cron-monitors/) |
 | User feedback (`feedback` and `user_report` items) | Shown under [User feedback](/docs/user-feedback/) |

@@ -19,6 +19,7 @@ ErrorLens collects the errors, slow requests, logs and failed jobs from your app
 |---|---|
 | [Issues](/docs/issues/) | Errors grouped by cause, with stack traces, breadcrumbs, tags, releases and regressions |
 | [Performance](/docs/performance/) | Latency percentiles, throughput and failure rate per endpoint, and full traces |
+| [Web vitals](/docs/web-vitals/) | LCP, INP, CLS, FCP and TTFB per page from real visitors, with a performance score |
 | [Logs](/docs/logs/) | Structured logs with search, severity filters, live tail and links to traces |
 | [Uptime monitors](/docs/uptime-monitors/) | Your URLs checked on a schedule, with alerts when they fail |
 | [Cron monitors](/docs/cron-monitors/) | Alerts when scheduled jobs fail, run too long, or don't run at all |

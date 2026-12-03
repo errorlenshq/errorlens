@@ -10,6 +10,8 @@ The **Performance** page shows how fast your endpoints and background jobs are, 
 
 ![The performance overview](/screenshots/performance.webp "Every endpoint with its throughput, median (p50) and 95th percentile (p95) duration, and failure rate")
 
+For websites, the **Web vitals** tab shows how fast pages load and respond for real visitors: see [Web vitals](/docs/web-vitals/).
+
 ## Turning it on
 
 Tracing is off until you choose a sample rate — the share of requests to record:

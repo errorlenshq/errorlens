@@ -179,7 +179,8 @@ func (s *Server) getTrace(w http.ResponseWriter, r *http.Request) {
 	}
 	type txFull struct {
 		txRow
-		Spans json.RawMessage `json:"spans"`
+		Spans        json.RawMessage    `json:"spans"`
+		Measurements map[string]float64 `json:"measurements"`
 	}
 	type errRow struct {
 		IssueID   int64     `json:"issueId"`
@@ -193,14 +194,14 @@ func (s *Server) getTrace(w http.ResponseWriter, r *http.Request) {
 	var logLines []LogLine
 	err := s.db.InScope(r.Context(), scope(r), func(tx pgx.Tx) error {
 		rows, err := tx.Query(r.Context(), `
-			SELECT t.id, t.trace_id, t.name, p.slug, t.op, t.status, t.start_ts, t.duration_ms, t.release, t.environment, t.tags, t.spans
+			SELECT t.id, t.trace_id, t.name, p.slug, t.op, t.status, t.start_ts, t.duration_ms, t.release, t.environment, t.tags, t.spans, t.measurements
 			FROM transactions t JOIN projects p ON p.id = t.project_id WHERE t.trace_id = $1 ORDER BY t.start_ts LIMIT 100`, traceID)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			var t txFull
-			if err := rows.Scan(&t.ID, &t.TraceID, &t.Name, &t.Project, &t.Op, &t.Status, &t.Start, &t.DurationMs, &t.Release, &t.Environment, &t.Tags, &t.Spans); err != nil {
+			if err := rows.Scan(&t.ID, &t.TraceID, &t.Name, &t.Project, &t.Op, &t.Status, &t.Start, &t.DurationMs, &t.Release, &t.Environment, &t.Tags, &t.Spans, &t.Measurements); err != nil {
 				rows.Close()
 				return err
 			}

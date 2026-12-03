@@ -456,3 +456,42 @@ button.small { font-size: 0.8rem; padding: 5px 12px; }
 .release-stats { grid-template-columns: repeat(4, minmax(140px, 1fr)); margin-bottom: 16px; }
 .bars-crashed .bars rect { fill: var(--danger); }
 @media (max-width: 720px) { .release-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* web vitals */
+.health-good { color: var(--success); }
+.health-meh { color: #b7791f; }
+.health-poor { color: var(--danger); }
+.vitals-head { display: grid; grid-template-columns: minmax(220px, 280px) 1fr; gap: 12px; margin: 12px 0; }
+.score-card { display: flex; align-items: center; gap: 14px; margin: 0; }
+.score-card p { margin: 4px 0 0; }
+.score-ring .ring-bg { fill: none; stroke: var(--border); stroke-width: 7; }
+.score-ring .ring-fg { fill: none; stroke-width: 7; stroke-linecap: round; stroke: var(--muted); }
+.score-ring.good .ring-fg { stroke: var(--success); }
+.score-ring.meh .ring-fg { stroke: #b7791f; }
+.score-ring.poor .ring-fg { stroke: var(--danger); }
+.score-ring text { fill: var(--text); font-size: 1.35rem; font-weight: 700; }
+.vital-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.vital-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; text-align: left; font-weight: 400; min-width: 0; }
+.vital-card strong { font-size: 1.2rem; }
+.vital-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.vital-key { letter-spacing: 0.04em; }
+.rating-bar { display: flex; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; background: var(--border); }
+.rating-bar .good { background: var(--success); }
+.rating-bar .meh { background: #d69e2e; }
+.rating-bar .poor { background: var(--danger); }
+.score-pill { display: inline-block; min-width: 2.2em; text-align: center; border-radius: 10px; padding: 1px 6px; font-weight: 600; background: var(--code-bg); }
+.score-pill.good { color: var(--success); }
+.score-pill.meh { color: #b7791f; }
+.score-pill.poor { color: var(--danger); }
+.vitals-table th { width: auto; word-break: normal; white-space: nowrap; }
+.vitals-table td { white-space: nowrap; }
+.vitals-table td:first-child { white-space: normal; word-break: break-all; }
+.vitals-table td.strong { font-weight: 700; }
+.card-title { margin: 0; padding: 12px 14px 4px; }
+.pad { padding: 8px 14px 14px; margin: 0; }
+.page-title { margin: 4px 0 10px; word-break: break-all; }
+.wf-vitals { display: flex; flex-wrap: wrap; gap: 14px; padding: 2px 8px 6px 18px; }
+@media (max-width: 900px) {
+  .vitals-head { grid-template-columns: 1fr; }
+  .vital-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

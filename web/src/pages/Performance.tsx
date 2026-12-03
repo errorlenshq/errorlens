@@ -3,6 +3,7 @@ import { usePaged } from "../paged";
 import { api, Project, TraceView, TxRow, TxSummary } from "../api";
 import { linkProps, setQuery, base, PAGE_SIZE } from "../router";
 import { Empty, formatCount, TimeAgo } from "../ui";
+import { WebVitalsView } from "./WebVitals";
 
 const offset = (d: number) => (d < 0 ? `−${ms(-d)}` : `+${ms(d)}`);
 export const ms = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(2)}s` : `${n.toFixed(n < 10 ? 1 : 0)}ms`);
@@ -13,18 +14,30 @@ export function PerformancePage({ org, search }: { org: string; search: string }
   const period = p.get("period") || "24h";
   const project = p.get("project") || "";
   const name = p.get("name") || "";
+  const view = p.get("view") === "vitals" ? "vitals" : "transactions";
   const [projects, setProjects] = useState<Project[]>([]);
   const [rows, setRows] = useState<TxSummary[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => { api.projects(org).then(setProjects).catch(() => {}); }, [org]);
   useEffect(() => {
-    if (name) return;
+    if (name || view === "vitals") return;
     let current = true; // a newer period/project makes this response stale
     setRows(null);
     setError("");
     api.performance(org, { period, project }).then((r) => current && setRows(r)).catch((e) => current && setError(e.message));
     return () => { current = false; };
-  }, [org, period, project, name]);
+  }, [org, period, project, name, view]);
+
+  const tabs = (
+    <div className="page-head">
+      <h1>Performance</h1>
+      <div className="segmented" role="tablist">
+        <button role="tab" aria-selected={view === "transactions"} className={view === "transactions" ? "on" : ""} onClick={() => setQuery({ view: "", period: "", page: "", environment: "" })}>Transactions</button>
+        <button role="tab" aria-selected={view === "vitals"} className={view === "vitals" ? "on" : ""} onClick={() => setQuery({ view: "vitals", period: "", name: "" })}>Web vitals</button>
+      </div>
+    </div>
+  );
+  if (view === "vitals") return <>{tabs}<WebVitalsView org={org} search={search} projects={projects} /></>;
 
   const filters = (
     <div className="filters">
@@ -42,7 +55,7 @@ export function PerformancePage({ org, search }: { org: string; search: string }
 
   return (
     <>
-      <div className="page-head"><h1>Performance</h1></div>
+      {tabs}
       {filters}
       {error && <p className="error">{error}</p>}
       {rows === null ? <p className="muted">Loading…</p> : rows.length === 0 ? (
@@ -149,6 +162,13 @@ export function TracePage({ org, traceId }: { org: string; traceId: string }) {
                   <span className="wf-track"><span className={`wf-bar ${x.status !== "ok" ? "bad" : ""}`} style={pos(off, x.durationMs)} /></span>
                   <span className="wf-dur">{ms(x.durationMs)}</span>
                 </button>
+                {x.measurements && Object.keys(x.measurements).length > 0 && (
+                  <div className="wf-vitals small">
+                    {(["lcp", "fcp", "cls", "ttfb", "inp"] as const).filter((k) => x.measurements![k] !== undefined).map((k) => (
+                      <span key={k}><span className="muted">{k.toUpperCase()}</span> {k === "cls" ? x.measurements![k]!.toFixed(3) : ms(x.measurements![k]!)}</span>
+                    ))}
+                  </div>
+                )}
                 {x.spans.map((s) => (
                   <div key={x.id + s.spanId} className="wf-row span" title={s.description}>
                     <span className="wf-label mono"><span className="muted">{s.op}</span> {s.description}</span>

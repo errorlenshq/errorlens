@@ -54,6 +54,11 @@ type Transaction struct {
 	Environment string            `json:"environment"`
 	Tags        map[string]string `json:"tags"`
 	Spans       []Span            `json:"spans"`
+	// Measurements holds web vitals (lcp, inp, cls, fcp, ttfb), for page loads.
+	Measurements map[string]float64 `json:"measurements,omitempty"`
+	// VitalsOnly marks web vitals that arrived without a transaction (INP): they are counted for their
+	// page but not stored as a transaction.
+	VitalsOnly bool `json:"vitalsOnly,omitempty"`
 }
 
 // Job is the queued batch.
@@ -119,11 +124,18 @@ func FromSDKEvent(ev map[string]any) (*Transaction, error) {
 	if t.Name == "" {
 		t.Name = "<unnamed transaction>"
 	}
+	if t.Op == "pageload" || t.Op == "navigation" {
+		t.Name = PageName(t.Name) // /orders/1832 and /orders/1833 are one page
+	}
 	if t.Status == "" {
 		t.Status = "ok"
 	}
 	if t.Environment == "" {
 		t.Environment = "production"
+	}
+	traceData, _ := trace["data"].(map[string]any)
+	if m := measurementsFromEvent(ev, traceData); len(m) > 0 {
+		t.Measurements = m
 	}
 	if tags, ok := ev["tags"].(map[string]any); ok {
 		for k, v := range tags {
@@ -309,36 +321,50 @@ func Store(d *db.DB) queue.Handler {
 		if err := json.Unmarshal(j.Payload, &job); err != nil {
 			return err
 		}
-		n := len(job.Transactions)
-		if n == 0 {
-			return nil
+		var stored []Transaction
+		var vitalsOnly vitalRows
+		for _, t := range job.Transactions {
+			if t.VitalsOnly {
+				vitalsOnly.add(t)
+			} else {
+				stored = append(stored, t)
+			}
 		}
+		n := len(stored)
 		var (
 			ids                                                   = make([]uuid.UUID, n)
 			traces, spanIDs, names, ops, statuses, releases, envs = make([]string, n), make([]string, n), make([]string, n), make([]string, n), make([]string, n), make([]string, n), make([]string, n)
-			tagsJSON, spansJSON                                   = make([]string, n), make([]string, n)
+			tagsJSON, spansJSON, measJSON                         = make([]string, n), make([]string, n), make([]string, n)
 			starts                                                = make([]time.Time, n)
 			durations                                             = make([]float64, n)
+			vitals                                                vitalRows
 		)
-		for i, t := range job.Transactions {
+		for i, t := range stored {
 			tags, _ := json.Marshal(t.Tags)
 			spans, _ := json.Marshal(t.Spans)
+			meas, _ := json.Marshal(t.Measurements)
+			if t.Measurements == nil {
+				meas = []byte("{}")
+			}
 			ids[i], traces[i], spanIDs[i], names[i], ops[i], statuses[i] = t.ID, t.TraceID, t.SpanID, t.Name, t.Op, t.Status
 			starts[i], durations[i], releases[i], envs[i] = t.Start, t.DurationMs, t.Release, t.Environment
-			tagsJSON[i], spansJSON[i] = string(tags), string(spans)
+			tagsJSON[i], spansJSON[i], measJSON[i] = string(tags), string(spans), string(meas)
+			vitals.add(t)
 		}
 		return d.InScope(ctx, db.Scope{OrgID: job.OrgID}, func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, `
+			if n > 0 {
+				// the vitals of a transaction count only if the transaction was new (not an SDK resend)
+				_, err := tx.Exec(ctx, `
 				WITH ins AS (
 					INSERT INTO transactions (id, org_id, project_id, trace_id, span_id, name, op, status, start_ts,
-						duration_ms, release, environment, tags, spans)
+						duration_ms, release, environment, tags, spans, measurements)
 					SELECT u.id, $1, $2, u.trace_id, u.span_id, u.name, u.op, u.status, u.start_ts,
-						u.duration_ms, u.release, u.environment, u.tags::jsonb, u.spans::jsonb
+						u.duration_ms, u.release, u.environment, u.tags::jsonb, u.spans::jsonb, u.meas::jsonb
 					FROM unnest($3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::timestamptz[],
-						$10::float8[], $11::text[], $12::text[], $13::text[], $14::text[])
-						AS u(id, trace_id, span_id, name, op, status, start_ts, duration_ms, release, environment, tags, spans)
+						$10::float8[], $11::text[], $12::text[], $13::text[], $14::text[], $15::text[])
+						AS u(id, trace_id, span_id, name, op, status, start_ts, duration_ms, release, environment, tags, spans, meas)
 					ON CONFLICT DO NOTHING
-					RETURNING name, op, status, start_ts, duration_ms
+					RETURNING id, name, op, status, start_ts, duration_ms
 				), hourly AS (
 					INSERT INTO perf_hourly (org_id, project_id, name, hour, op, count, failures, sum_ms)
 					SELECT $1, $2, name, date_trunc('hour', start_ts), max(op), count(*),
@@ -349,13 +375,56 @@ func Store(d *db.DB) queue.Handler {
 						failures = perf_hourly.failures + EXCLUDED.failures,
 						sum_ms = perf_hourly.sum_ms + EXCLUDED.sum_ms,
 						op = EXCLUDED.op
+				), vit AS (
+					INSERT INTO vitals_daily (org_id, project_id, page, environment, day, vital, bucket, count)
+					SELECT $1, $2, v.page, v.environment, v.day, v.vital, v.bucket, count(*)
+					FROM unnest($16::uuid[], $17::text[], $18::text[], $19::date[], $20::text[], $21::smallint[])
+						AS v(id, page, environment, day, vital, bucket)
+					JOIN ins ON ins.id = v.id
+					GROUP BY 3, 4, 5, 6, 7 ORDER BY 3, 4, 5, 6, 7
+					ON CONFLICT (project_id, day, page, environment, vital, bucket) DO UPDATE SET count = vitals_daily.count + EXCLUDED.count
 				)
 				INSERT INTO perf_daily_hist (org_id, project_id, name, day, bucket, count)
 				SELECT $1, $2, name, (start_ts AT TIME ZONE 'UTC')::date, perf_bucket(duration_ms), count(*)
 				FROM ins GROUP BY 3, 4, 5 ORDER BY 3, 4, 5
 				ON CONFLICT (project_id, name, day, bucket) DO UPDATE SET count = perf_daily_hist.count + EXCLUDED.count`,
-				job.OrgID, job.ProjectID, ids, traces, spanIDs, names, ops, statuses, starts, durations, releases, envs, tagsJSON, spansJSON)
-			return err
+					job.OrgID, job.ProjectID, ids, traces, spanIDs, names, ops, statuses, starts, durations, releases, envs, tagsJSON, spansJSON, measJSON,
+					vitals.ids, vitals.pages, vitals.envs, vitals.days, vitals.vitals, vitals.buckets)
+				if err != nil {
+					return err
+				}
+			}
+			if len(vitalsOnly.ids) > 0 {
+				_, err := tx.Exec(ctx, `
+					INSERT INTO vitals_daily (org_id, project_id, page, environment, day, vital, bucket, count)
+					SELECT $1, $2, v.page, v.environment, v.day, v.vital, v.bucket, count(*)
+					FROM unnest($3::text[], $4::text[], $5::date[], $6::text[], $7::smallint[]) AS v(page, environment, day, vital, bucket)
+					GROUP BY 3, 4, 5, 6, 7 ORDER BY 3, 4, 5, 6, 7
+					ON CONFLICT (project_id, day, page, environment, vital, bucket) DO UPDATE SET count = vitals_daily.count + EXCLUDED.count`,
+					job.OrgID, job.ProjectID, vitalsOnly.pages, vitalsOnly.envs, vitalsOnly.days, vitalsOnly.vitals, vitalsOnly.buckets)
+				return err
+			}
+			return nil
 		})
+	}
+}
+
+// vitalRows are the histogram entries of a batch's web vitals, as columns.
+type vitalRows struct {
+	ids                 []uuid.UUID
+	pages, envs, vitals []string
+	days                []time.Time
+	buckets             []int16
+}
+
+func (r *vitalRows) add(t Transaction) {
+	day := t.Start.UTC().Truncate(24 * time.Hour)
+	for k, x := range t.Measurements {
+		r.ids = append(r.ids, t.ID)
+		r.pages = append(r.pages, PageName(t.Name))
+		r.envs = append(r.envs, t.Environment)
+		r.days = append(r.days, day)
+		r.vitals = append(r.vitals, k)
+		r.buckets = append(r.buckets, Bucket(k, x))
 	}
 }

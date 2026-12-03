@@ -194,7 +194,7 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	for _, it := range env.Items {
 		switch it.Type {
-		case "event", "transaction", "check_in", "log":
+		case "event", "transaction", "check_in", "log", "span":
 			it.Payload = jsonsafe.NoNUL(it.Payload) // JSON items only: attachments are binary
 		}
 		switch it.Type {
@@ -220,6 +220,12 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			}
 			ev = scrub.New(key.Scrub).Event(ev)
 			if t, err := perf.FromSDKEvent(ev); err == nil {
+				perf.Scrub(t, scrub.New(key.Scrub))
+				transactions = append(transactions, *t)
+			}
+		case "span":
+			// standalone spans: only those carrying web vitals (INP) are kept, as vitals of their page
+			if t := perf.FromSpanItem(it.Payload, env.Header); t != nil && len(transactions) < 1000 {
 				perf.Scrub(t, scrub.New(key.Scrub))
 				transactions = append(transactions, *t)
 			}
