@@ -53,6 +53,8 @@ type Handler struct {
 	Log *slog.Logger
 	// Per-key rate limit: Burst events, refilling one every Every.
 	limiter *auth.Limiter
+	// Sessions have their own, larger allowance: one arrives with every app start or page load.
+	sessionLimiter *auth.Limiter
 
 	mu        sync.Mutex
 	cache     map[string]cachedKey // public key -> project
@@ -94,10 +96,11 @@ type cachedKey struct {
 // 100 events/s with bursts of 1000 per DSN key.
 func NewHandler(d *db.DB, log *slog.Logger) *Handler {
 	return &Handler{
-		DB:      d,
-		Log:     log,
-		limiter: auth.NewLimiter(10*time.Millisecond, 1000),
-		cache:   map[string]cachedKey{},
+		DB:             d,
+		Log:            log,
+		limiter:        auth.NewLimiter(10*time.Millisecond, 1000),
+		sessionLimiter: auth.NewLimiter(2*time.Millisecond, 10000),
+		cache:          map[string]cachedKey{},
 	}
 }
 
@@ -187,6 +190,8 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 	var attachments []*attachment
 	var logRecords []logs.Record
 	var transactions []perf.Transaction
+	var sessions []*sessionCounts
+	now := time.Now().UTC()
 	for _, it := range env.Items {
 		switch it.Type {
 		case "event", "transaction", "check_in", "log":
@@ -235,6 +240,20 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 					h.Log.Error("ingest: store feedback", "err", err)
 				}
 			}
+		case "session", "sessions":
+			if len(sessions) >= maxSessionItems || !h.sessionLimiter.Allow(key.ProjectID.String()) {
+				metrics.IngestItems.WithLabelValues("session", "rate_limited").Inc()
+				continue
+			}
+			if it.Type == "session" {
+				if c := parseSession(it.Payload, now); c != nil {
+					sessions = append(sessions, c)
+				}
+				continue
+			}
+			for _, c := range parseSessionAggregates(it.Payload, now) {
+				sessions = append(sessions, &c)
+			}
 		case "log":
 			recs, err := logs.ParseEnvelopeItem(it.Payload)
 			if err != nil {
@@ -246,8 +265,16 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			if h.Extra != nil && h.Extra(r.Context(), key.OrgID, key.ProjectID, key.Scrub, it) {
 				continue
 			}
-			// session(s), attachment, client_report, replay, profile …:
+			// client_report, replay, profile …:
 			// accepted but not stored, so SDKs don't retry.
+		}
+	}
+	// sessions are kept even when the envelope's events are over a limit
+	if len(sessions) > 0 {
+		if err := h.saveSessions(r.Context(), key, sessions); err != nil {
+			h.Log.Error("ingest: store sessions", "err", err)
+		} else {
+			countSessions(len(sessions))
 		}
 	}
 	if !h.allow(w, key, len(events)) {

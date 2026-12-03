@@ -299,6 +299,11 @@ type Release struct {
 	CreatedAt  time.Time  `json:"createdAt"`
 	NewIssues  int64      `json:"newIssues"`
 	Files      int64      `json:"files"`
+	// release health, from sessions (nil when the SDK sends none)
+	Sessions          int64    `json:"sessions"`
+	CrashFreeSessions *float64 `json:"crashFreeSessions"`
+	CrashFreeUsers    *float64 `json:"crashFreeUsers"`
+	Adoption          *float64 `json:"adoption"`
 }
 
 // listReleases: ?project=slug &offset=n, most recently active first.
@@ -313,8 +318,25 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 		rows, err := tx.Query(r.Context(), `
 			SELECT rl.version, p.slug, rl.first_event, rl.last_event, rl.created_at,
 			       (SELECT count(*) FROM issues i WHERE i.project_id = rl.project_id AND i.first_release = rl.version),
-			       (SELECT count(*) FROM artifacts a WHERE a.project_id = rl.project_id AND a.release = rl.version)
+			       (SELECT count(*) FROM artifacts a WHERE a.project_id = rl.project_id AND a.release = rl.version),
+			       h.started,
+			       CASE WHEN h.started > 0 THEN 100 * (1 - LEAST(h.crashed, h.started)::float8 / h.started) END,
+			       CASE WHEN u.users > 0 THEN 100 * (1 - u.crashed::float8 / u.users) END,
+			       CASE WHEN t.started > 0 THEN 100 * LEAST(h.started24, t.started)::float8 / t.started END
 			FROM releases rl JOIN projects p ON p.id = rl.project_id
+			LEFT JOIN LATERAL (
+				SELECT COALESCE(sum(rs.started), 0) AS started, COALESCE(sum(rs.crashed), 0) AS crashed,
+				       COALESCE(sum(rs.started) FILTER (WHERE rs.hour >= now() - interval '24 hours'), 0) AS started24
+				FROM release_sessions rs WHERE rs.project_id = rl.project_id AND rs.release = rl.version
+			) h ON true
+			LEFT JOIN LATERAL (
+				SELECT count(DISTINCT ru.user_hash) AS users, count(DISTINCT ru.user_hash) FILTER (WHERE ru.crashed) AS crashed
+				FROM release_users ru WHERE ru.project_id = rl.project_id AND ru.release = rl.version
+			) u ON true
+			LEFT JOIN LATERAL (
+				SELECT COALESCE(sum(rs.started), 0) AS started FROM release_sessions rs
+				WHERE rs.project_id = rl.project_id AND rs.hour >= now() - interval '24 hours'
+			) t ON true
 			WHERE ($1 = '' OR p.slug = $1)
 			ORDER BY COALESCE(rl.last_event, rl.created_at) DESC LIMIT `+strconv.Itoa(pageSize)+` OFFSET $2`, project, offset)
 		if err != nil {

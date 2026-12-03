@@ -6,7 +6,7 @@ import { FeedbackPage } from "./pages/Feedback";
 import { ProjectsPage } from "./pages/Projects";
 import { AlertsPage } from "./pages/Alerts";
 import { LogsPage } from "./pages/Logs";
-import { ReleasesPage } from "./pages/Releases";
+import { ReleaseDetailPage, ReleasesPage } from "./pages/Releases";
 import { InvitePage } from "./pages/Invite";
 import { SettingsPage } from "./pages/Settings";
 import { LoginPage, ResetPasswordPage, SignupPage, VerifyEmailPage } from "./pages/Auth";
@@ -82,6 +82,10 @@ function ToDashboard({ session }: { session: Session }) {
 }
 
 // First path segments that are dashboard sections, not project slugs.
+function safeDecode(s: string): string {
+  try { return decodeURIComponent(s); } catch { return s; }
+}
+
 const SECTIONS = new Set(["issues", "feedback", "performance", "traces", "logs", "monitors", "releases", "projects", "alerts", "settings", "account", "admin"]);
 // Sections that can be scoped to one project: /<project>/<section>.
 const PROJECT_SECTIONS = new Set(["issues", "feedback", "performance", "logs", "monitors", "releases"]);
@@ -230,6 +234,8 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
     page = <FeedbackPage org={org.slug} search={pageSearch} canEdit={org.role !== "viewer"} isAdmin={isAdmin} />;
   } else if (section === "logs") {
     page = <LogsPage org={org.slug} search={pageSearch} />;
+  } else if (section === "releases" && rest[1] && rest[2]) {
+    page = <ReleaseDetailPage key={rest[1] + "/" + rest[2]} org={org.slug} project={safeDecode(rest[1])} version={safeDecode(rest.slice(2).join("/"))} />;
   } else if (section === "releases") {
     page = <ReleasesPage org={org.slug} project={scoped} />;
   } else if (section === "alerts") {

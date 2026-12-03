@@ -24,6 +24,7 @@ ErrorLens collects the errors, slow requests, logs and failed jobs from your app
 | [Cron monitors](/docs/cron-monitors/) | Alerts when scheduled jobs fail, run too long, or don't run at all |
 | [Alerts](/docs/alerts/) | Email, Slack, Discord and signed webhooks for new issues, regressions and spikes |
 | [Releases & source maps](/docs/releases-source-maps/) | Which version introduced an error, and readable JavaScript stack traces |
+| [Release health](/docs/release-health/) | Crash-free sessions and users per release, and how widely each release is adopted |
 
 ## Why ErrorLens
 

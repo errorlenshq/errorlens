@@ -18,11 +18,11 @@ errorlens.init(dsn="…", release="api@2.3.0")
 ErrorLens.init({ dsn: "…", release: "web@1.8.0" });
 ```
 
-ErrorLens then records the release on every event and creates the release automatically the first time it sees it. The **Releases** page lists each version with its project, how many new issues appeared in it, how many source files were uploaded for it, and when it last sent an event.
+ErrorLens then records the release on every event and creates the release automatically the first time it sees it. The **Releases** page lists each version with its project, how many new issues appeared in it, how many source files were uploaded for it, and when it last sent an event. If your SDK reports sessions, it also shows each release's crash-free sessions and users and its adoption: see [Release health](/docs/release-health/).
 
 ![The releases page](/screenshots/releases.webp "Each release with the new issues it introduced")
 
-Click the number of new issues to see them. On each issue, *first seen* and *last seen* show the release they happened in, and the release tag breakdown shows which versions are affected.
+Click a version to open its page, or the number of new issues to see them. On each issue, *first seen* and *last seen* show the release they happened in, and the release tag breakdown shows which versions are affected.
 
 **Tip:** use the same release value everywhere — in the SDK, in your source map upload, and in your deploy tooling. Reading it from an environment variable set at build time (`ERRORLENS_RELEASE`) keeps them in sync.
 

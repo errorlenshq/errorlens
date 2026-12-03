@@ -186,6 +186,54 @@ func demoCmd(args []string) error {
 		}
 	}
 
-	fmt.Printf("Sent %d errors with traces and logs, 120 transactions and 2 cron check-ins to project %s.\n", sent, project)
+	// Release health: server-style session counts per hour for the last two weeks. The newest release is
+	// taking over, and the middle one crashes more often.
+	crashRate := map[string]float64{"shop@2.3.0": 0.004, "shop@2.4.0": 0.021, "shop@2.4.1": 0.002}
+	sessions := 0
+	for h := 14 * 24; h >= 0; h-- {
+		started := now.Add(-time.Duration(h) * time.Hour).UTC().Truncate(time.Hour)
+		age := float64(h) / 24 // days ago
+		share := map[string]float64{
+			"shop@2.3.0": max(0.05, min(1, (age-6)/4)),
+			"shop@2.4.0": max(0, min(1, (10-age)/4)) * max(0.1, min(1, (age-1)/2)),
+			"shop@2.4.1": max(0, min(1, (3-age)/2)),
+		}
+		var aggs []any
+		for _, rel := range releases {
+			n := int(share[rel] * float64(20+rand.IntN(25)))
+			if n == 0 {
+				continue
+			}
+			crashed := 0
+			for i := 0; i < n; i++ {
+				if rand.Float64() < crashRate[rel] {
+					crashed++
+				}
+			}
+			errored := n / 25
+			sessions += n
+			at := started.Format(time.RFC3339)
+			user := func() string { return fmt.Sprintf("user-%d", rand.IntN(5000)) }
+			rows := []any{}
+			for i := 0; i < crashed; i++ {
+				rows = append(rows, map[string]any{"started": at, "did": user(), "crashed": 1})
+			}
+			rest := n - crashed - errored
+			for i := 0; i < 8 && rest > 1; i++ { // some sessions from known users
+				rows = append(rows, map[string]any{"started": at, "did": user(), "exited": 1})
+				rest--
+			}
+			rows = append(rows, map[string]any{"started": at, "exited": rest, "errored": errored})
+			aggs = append(aggs, map[string]any{"__type": "sessions", "attrs": map[string]any{"release": rel, "environment": "production"},
+				"aggregates": rows})
+		}
+		if len(aggs) > 0 {
+			if err := send(aggs...); err != nil {
+				return err
+			}
+		}
+	}
+
+	fmt.Printf("Sent %d errors with traces and logs, 120 transactions, %d sessions and 2 cron check-ins to project %s.\n", sent, sessions, project)
 	return nil
 }

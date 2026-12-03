@@ -228,6 +228,7 @@ func (s *Server) Handler() http.Handler {
 				r.With(admin).Put("/monitors/{monitorID}", s.saveMonitor)
 				r.With(admin).Delete("/monitors/{monitorID}", s.deleteMonitor)
 				r.Get("/releases", s.listReleases)
+				r.Get("/release-health", s.releaseHealth)
 				r.Get("/projects/{project}/releases/{release}/files", s.listArtifacts)
 				r.With(requireRole("owner", "admin", "member")).Post("/projects/{project}/releases/{release}/files", s.uploadArtifact)
 				r.With(admin).Get("/tokens", s.listTokens)

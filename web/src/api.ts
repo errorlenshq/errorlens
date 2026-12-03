@@ -90,7 +90,21 @@ export type Invitation = { email: string; role: string; createdAt: string; expir
 export type AuditEntry = { id: number; actorEmail: string | null; action: string; target: string; ip: string; createdAt: string };
 
 export type LogLine = { id: number; timestamp: string; project: string; severity: string; body: string; traceId: string; release: string; environment: string; attributes: Record<string, string> };
-export type Release = { version: string; project: string; firstEvent: string | null; lastEvent: string | null; createdAt: string; newIssues: number; files: number };
+export type Release = {
+  version: string; project: string; firstEvent: string | null; lastEvent: string | null; createdAt: string; newIssues: number; files: number;
+  sessions: number; crashFreeSessions: number | null; crashFreeUsers: number | null; adoption: number | null;
+};
+export type HealthPeriod = "24h" | "7d" | "14d" | "30d" | "90d";
+export type ReleaseHealth = {
+  release: string; project: string; period: HealthPeriod; newIssues: number;
+  firstEvent: string | null; lastEvent: string | null; createdAt: string;
+  totals: {
+    sessions: number; errored: number; crashed: number; abnormal: number; users: number; crashedUsers: number;
+    crashFreeSessions: number | null; crashFreeUsers: number | null; adoption: number | null;
+  };
+  series: { t: string; sessions: number; errored: number; crashed: number }[];
+  environments: { environment: string; sessions: number; crashed: number; crashFreeSessions: number | null }[];
+};
 export type APIToken = {
   id: string; name: string; prefix: string; role: string; createdAt: string; lastUsedAt: string | null;
   scopes: string[] | null; expiresAt: string | null;
@@ -303,6 +317,8 @@ export const api = {
     request<LogLine[]>("GET", `/organizations/${org}/logs${qs(p)}`),
   releases: (org: string, project?: string, offset?: number) =>
     request<Release[]>("GET", `/organizations/${org}/releases${qs({ project, offset })}`),
+  releaseHealth: (org: string, project: string, release: string, period: HealthPeriod, environment?: string) =>
+    request<ReleaseHealth>("GET", `/organizations/${org}/release-health${qs({ project, release, period, environment })}`),
   tokens: (org: string) => request<APIToken[]>("GET", `/organizations/${org}/tokens`),
   createToken: (org: string, body: { name: string; role: string; scopes?: string[]; expiresInDays: number }) =>
     request<{ id: string; token: string }>("POST", `/organizations/${org}/tokens`, body),

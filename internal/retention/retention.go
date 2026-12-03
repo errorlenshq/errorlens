@@ -141,6 +141,16 @@ func Once(ctx context.Context, d *db.DB, now time.Time) error {
 			WHERE f.project_id = p.id AND f.received_at < $1::timestamptz - make_interval(days => p.retention_days)`, now); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM release_sessions rs USING projects p
+			WHERE rs.project_id = p.id AND rs.hour < $1::timestamptz - make_interval(days => p.retention_days)`, now); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM release_users ru USING projects p
+			WHERE ru.project_id = p.id AND ru.last_seen < $1::timestamptz - make_interval(days => p.retention_days)`, now); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM monitor_checkins WHERE started_at < $1::timestamptz - interval '90 days'`, now); err != nil {
 			return err
 		}
@@ -153,6 +163,7 @@ func Once(ctx context.Context, d *db.DB, now time.Time) error {
 			{`DELETE FROM perf_hourly WHERE hour < $1::timestamptz - make_interval(days => $2)`, []any{now, maxDays}},
 			{`DELETE FROM perf_daily_hist WHERE day < ($1::timestamptz - make_interval(days => $2))::date`, []any{now, maxDays}},
 			{`DELETE FROM sessions WHERE expires_at < $1`, []any{now}},
+			{`DELETE FROM release_session_state WHERE updated_at < $1::timestamptz - interval '2 days'`, []any{now}},
 			{`DELETE FROM user_tokens WHERE expires_at < $1`, []any{now}},
 			{`DELETE FROM invitations WHERE expires_at < $1`, []any{now}},
 			{`DELETE FROM alert_history WHERE created_at < $1::timestamptz - interval '90 days'`, []any{now}},
