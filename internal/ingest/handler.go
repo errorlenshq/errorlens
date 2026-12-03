@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/errorlenshq/errorlens/internal/auth"
+	"github.com/errorlenshq/errorlens/internal/crypto"
 	"github.com/errorlenshq/errorlens/internal/db"
 	"github.com/errorlenshq/errorlens/internal/logs"
 	"github.com/errorlenshq/errorlens/internal/monitor"
@@ -63,6 +64,9 @@ type Handler struct {
 	// Meter, when set, enforces monthly quotas and records usage.
 	Meter *usage.Meter
 
+	// Keyring, when set, encrypts stored attachments.
+	Keyring *crypto.Keyring
+
 	// Extra handles additional envelope item types (e.g. transactions,
 	// check-ins). It returns true if it consumed the item.
 	Extra func(ctx context.Context, org, project uuid.UUID, sc scrub.Config, it Item) bool
@@ -77,6 +81,8 @@ type projectKey struct {
 	Filters    *Filters // nil: none
 	RateCount  int      // per-key limit: RateCount events per RateWindow seconds (0: none)
 	RateWindow int
+
+	StoreAttachments bool
 }
 
 type cachedKey struct {
@@ -178,6 +184,7 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var events []map[string]any
+	var attachments []*attachment
 	var logRecords []logs.Record
 	var transactions []perf.Transaction
 	for _, it := range env.Items {
@@ -217,6 +224,10 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 				if err := h.Monitors.RecordCheckIn(r.Context(), key.OrgID, key.ProjectID, c); err != nil {
 					h.Log.Debug("ingest: check-in rejected", "err", err)
 				}
+			}
+		case "attachment":
+			if a := attachmentFromItem(it); a != nil && key.StoreAttachments && len(attachments) < maxAttachmentsPerItem {
+				attachments = append(attachments, a)
 			}
 		case "feedback", "user_report":
 			if fb := feedbackFromItem(it); fb != nil {
@@ -263,7 +274,14 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 		metrics.IngestItems.WithLabelValues("log", "accepted").Add(float64(len(recs)))
 	}
 	eventID, _ := env.Header["event_id"].(string)
+	storedID := ""
 	for _, ev := range events {
+		// an attachment belongs to the envelope's event: make sure the stored event has that id
+		if eventID != "" && len(events) == 1 {
+			if _, has := ev["event_id"].(string); !has {
+				ev["event_id"] = eventID
+			}
+		}
 		id, err := h.enqueue(r.Context(), key, ev)
 		if err != nil {
 			h.Log.Error("ingest: enqueue", "err", err)
@@ -272,6 +290,13 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 		}
 		if eventID == "" {
 			eventID = id
+		}
+		storedID = id
+	}
+	// attachments are kept only with an accepted event (not one that was filtered or rate limited)
+	if len(attachments) > 0 && len(events) == 1 {
+		if err := h.saveAttachments(r.Context(), key, storedID, attachments); err != nil {
+			h.Log.Error("ingest: store attachments", "err", err)
 		}
 	}
 	ok(w, eventID)
@@ -502,11 +527,11 @@ func (h *Handler) lookup(ctx context.Context, public string) (*projectKey, error
 		return tx.QueryRow(ctx, `
 			SELECT k.id, p.org_id, p.id, p.seq, p.scrub_defaults, p.scrub_ip, p.sensitive_fields, p.safe_fields,
 			       p.filter_browser_extensions, p.filter_localhost, p.filter_web_crawlers, p.filter_error_messages, p.filter_releases,
-			       k.rate_limit_count, k.rate_limit_window
+			       k.rate_limit_count, k.rate_limit_window, p.store_attachments
 			FROM project_keys k JOIN projects p ON p.id = k.project_id
 			WHERE k.public_key = $1 AND k.is_active`, public,
 		).Scan(&k.KeyID, &k.OrgID, &k.ProjectID, &k.ProjectSeq, &k.Scrub.Defaults, &ipMode, &k.Scrub.SensitiveFields, &k.Scrub.SafeFields,
-			&fExt, &fLocal, &fCrawl, &fMsgs, &fRels, &rateCount, &rateWindow)
+			&fExt, &fLocal, &fCrawl, &fMsgs, &fRels, &rateCount, &rateWindow, &k.StoreAttachments)
 	})
 	var result *projectKey
 	switch {

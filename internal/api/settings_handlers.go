@@ -29,6 +29,8 @@ type ProjectSettings struct {
 	SafeFields      []string     `json:"safeFields"`
 	Filters         Filters      `json:"filters"`
 	Keys            []ProjectKey `json:"keys"`
+
+	StoreAttachments bool `json:"storeAttachments"`
 }
 
 // Filters are a project's inbound filters (see ingest.Filters).
@@ -62,11 +64,12 @@ func (s *Server) getProjectSettings(w http.ResponseWriter, r *http.Request) {
 		var seq int64
 		if err := tx.QueryRow(r.Context(), `
 			SELECT id, name, slug, platform, retention_days, scrub_defaults, scrub_ip, sensitive_fields, safe_fields, seq,
-			       filter_browser_extensions, filter_localhost, filter_web_crawlers, filter_error_messages, filter_releases
+			       filter_browser_extensions, filter_localhost, filter_web_crawlers, filter_error_messages, filter_releases,
+			       store_attachments
 			FROM projects WHERE slug = $1`, chi.URLParam(r, "project"),
 		).Scan(&ps.ID, &ps.Name, &ps.Slug, &ps.Platform, &ps.RetentionDays, &ps.ScrubDefaults, &ps.ScrubIP,
 			&ps.SensitiveFields, &ps.SafeFields, &seq, &ps.Filters.BrowserExtensions, &ps.Filters.Localhost,
-			&ps.Filters.WebCrawlers, &ps.Filters.ErrorMessages, &ps.Filters.Releases); err != nil {
+			&ps.Filters.WebCrawlers, &ps.Filters.ErrorMessages, &ps.Filters.Releases, &ps.StoreAttachments); err != nil {
 			return err
 		}
 		rows, err := tx.Query(r.Context(), `SELECT id, label, public_key, is_active, created_at, rate_limit_count, rate_limit_window
@@ -113,6 +116,8 @@ type projectSettingsRequest struct {
 	SensitiveFields []string `json:"sensitiveFields"`
 	SafeFields      []string `json:"safeFields"`
 	Filters         *Filters `json:"filters"` // omitted: unchanged
+
+	StoreAttachments *bool `json:"storeAttachments"` // omitted: unchanged
 }
 
 func cleanList(in []string, max int) ([]string, bool) {
@@ -175,6 +180,12 @@ func (s *Server) updateProjectSettings(w http.ResponseWriter, r *http.Request) {
 		if tag.RowsAffected() == 0 {
 			return pgx.ErrNoRows
 		}
+		if req.StoreAttachments != nil {
+			if _, err := tx.Exec(ctx, `UPDATE projects SET store_attachments = $2 WHERE slug = $1`,
+				chi.URLParam(r, "project"), *req.StoreAttachments); err != nil {
+				return err
+			}
+		}
 		if f := req.Filters; f != nil {
 			if _, err := tx.Exec(ctx, `UPDATE projects SET filter_browser_extensions=$2, filter_localhost=$3,
 				filter_web_crawlers=$4, filter_error_messages=$5, filter_releases=$6 WHERE slug=$1`,
@@ -184,7 +195,8 @@ func (s *Server) updateProjectSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: orgFrom(ctx).ID, ActorID: userFrom(ctx).ID,
 			Action: "project.update", Target: chi.URLParam(r, "project"), IP: clientIP(r),
-			Data: map[string]any{"scrubDefaults": req.ScrubDefaults, "scrubIp": req.ScrubIP, "retentionDays": req.RetentionDays, "filters": req.Filters}})
+			Data: map[string]any{"scrubDefaults": req.ScrubDefaults, "scrubIp": req.ScrubIP, "retentionDays": req.RetentionDays, "filters": req.Filters,
+				"storeAttachments": req.StoreAttachments}})
 	})
 	s.ingestKeysChanged() // ingest caches scrubbing and filter settings with the key
 	s.finish(w, r, err, map[string]bool{"ok": true})

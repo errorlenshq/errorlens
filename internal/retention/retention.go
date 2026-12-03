@@ -132,6 +132,11 @@ func Once(ctx context.Context, d *db.DB, now time.Time) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
+			DELETE FROM attachments a USING projects p
+			WHERE a.project_id = p.id AND a.received_at < $1::timestamptz - make_interval(days => p.retention_days)`, now); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
 			DELETE FROM feedback f USING projects p
 			WHERE f.project_id = p.id AND f.received_at < $1::timestamptz - make_interval(days => p.retention_days)`, now); err != nil {
 			return err

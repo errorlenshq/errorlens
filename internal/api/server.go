@@ -49,7 +49,11 @@ type Server struct {
 }
 
 // WithKeyring enables reading encrypted event payloads.
-func (s *Server) WithKeyring(k *crypto.Keyring) *Server { s.keyring = k; return s }
+func (s *Server) WithKeyring(k *crypto.Keyring) *Server {
+	s.keyring = k
+	s.ingest.Keyring = k
+	return s
+}
 
 // WithMailer sets how the server sends email (invitations, confirmations, password resets, email alerts).
 func (s *Server) WithMailer(m mail.Mailer) *Server {
@@ -175,6 +179,7 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/issues/{issueID}/similar", s.listSimilarIssues)
 				r.Get("/issues/{issueID}/feedback", s.issueFeedback)
 				r.Get("/feedback", s.listFeedback)
+				r.Get("/attachments/{attachmentID}", s.downloadAttachment)
 				r.With(member).Put("/feedback/{feedbackID}", s.updateFeedback)
 				r.With(requireRole("owner", "admin")).Delete("/feedback/{feedbackID}", s.deleteFeedback)
 				r.With(member).Post("/issues/{issueID}/unmerge", s.unmergeIssue)

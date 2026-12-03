@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, EventDetail, Issue, Payload, TagSummary } from "../api";
+import { api, Attachment, EventDetail, Issue, Payload, TagSummary } from "../api";
 import { Activity, IssueControls, MergedIssues, SimilarIssues, statusText } from "./IssueWorkflow";
 import { IssueFeedback } from "./Feedback";
 import { linkProps, base } from "../router";
@@ -89,6 +89,7 @@ export function IssueDetailPage({ org, id, role, me }: { org: string; id: number
             )}
           </div>
           {event && <EventBody payload={event.payload} />}
+          {event && event.attachments?.length > 0 && <Attachments org={org} list={event.attachments} />}
           <IssueFeedback org={org} issueId={issue.id} />
           <Activity org={org} issueId={issue.id} canComment={canEdit} me={me} isAdmin={role === "owner" || role === "admin"} refreshKey={changes} />
         </div>
@@ -301,4 +302,37 @@ function fmt(v: unknown): string {
   if (v === null || v === undefined) return "null";
   if (typeof v === "string") return v;
   return JSON.stringify(v, null, 2);
+}
+
+const formatBytes = (n: number) => n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`;
+const previewable = (a: Attachment) => a.size <= 256 * 1024 && (/^text\//.test(a.contentType) || /json|xml|yaml|csv|log/.test(a.contentType) || /\.(log|txt|json|csv|ya?ml)$/i.test(a.name));
+
+/** Attachments: files the SDK sent with the event. Downloaded as files; small text files can be previewed (as text). */
+function Attachments({ org, list }: { org: string; list: Attachment[] }) {
+  const [open, setOpen] = useState<{ id: string; text: string } | null>(null);
+  const [error, setError] = useState("");
+  const preview = async (a: Attachment) => {
+    if (open?.id === a.id) { setOpen(null); return; }
+    setError("");
+    try { setOpen({ id: a.id, text: await api.attachmentText(org, a.id) }); } catch (e) { setError((e as Error).message); }
+  };
+  return (
+    <section className="card">
+      <h2>Attachments</h2>
+      <ul className="rows">
+        {list.map((a) => (
+          <li key={a.id} className="attachment">
+            <div className="row-item wrap">
+              <span className="mono grow ellipsis" title={a.name}>{a.name}</span>
+              <span className="muted small">{a.contentType} · {formatBytes(a.size)}</span>
+              {previewable(a) && <button className="link-btn small" onClick={() => preview(a)}>{open?.id === a.id ? "Hide" : "Preview"}</button>}
+              <a className="link small" href={api.attachmentURL(org, a.id)} download={a.name}>Download</a>
+            </div>
+            {open?.id === a.id && <pre className="attachment-preview">{open.text}</pre>}
+          </li>
+        ))}
+      </ul>
+      {error && <p className="error small">{error}</p>}
+    </section>
+  );
 }

@@ -64,7 +64,8 @@ export type EventSummary = {
 // Raw SDK event payload; shape varies by platform, so access defensively.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Payload = Record<string, any>;
-export type EventDetail = EventSummary & { payload: Payload; prev: string | null; next: string | null };
+export type Attachment = { id: string; name: string; contentType: string; kind: string; size: number };
+export type EventDetail = EventSummary & { payload: Payload; prev: string | null; next: string | null; attachments: Attachment[] };
 
 
 export type RateLimit = { count: number; window: number };
@@ -75,6 +76,7 @@ export type ProjectSettings = {
   scrubDefaults: boolean; scrubIp: "keep" | "truncate" | "drop"; sensitiveFields: string[]; safeFields: string[];
   filters: InboundFilters;
   keys: ProjectKey[];
+  storeAttachments: boolean;
 };
 export type AlertChannel = { id: string; kind: "email" | "slack" | "discord" | "webhook"; name: string; target: string; hasSecret: boolean; enabled: boolean; createdAt: string };
 export type AlertRule = {
@@ -264,6 +266,12 @@ export const api = {
   projectSettings: (org: string, p: string) => request<ProjectSettings>("GET", `/organizations/${org}/projects/${p}/`),
   saveProjectSettings: (org: string, p: string, b: Omit<ProjectSettings, "id" | "slug" | "keys">) =>
     forgetProjects(org, request<{ ok: boolean }>("PUT", `/organizations/${org}/projects/${p}/`, b)),
+  attachmentURL: (org: string, id: string) => `/api/0/organizations/${org}/attachments/${id}`,
+  attachmentText: async (org: string, id: string) => {
+    const r = await fetch(`/api/0/organizations/${org}/attachments/${id}`, { credentials: "same-origin" });
+    if (!r.ok) throw new Error(`download failed (${r.status})`);
+    return r.text();
+  },
   deleteProject: (org: string, p: string) => forgetProjects(org, request<void>("DELETE", `/organizations/${org}/projects/${p}/`)),
   createKey: (org: string, p: string, label: string) =>
     forgetProjects(org, request<{ ok: boolean }>("POST", `/organizations/${org}/projects/${p}/keys`, { label })),

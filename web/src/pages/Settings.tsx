@@ -77,6 +77,7 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
         name: ps.name, platform: ps.platform, retentionDays: ps.retentionDays, scrubDefaults: ps.scrubDefaults,
         scrubIp: ps.scrubIp, sensitiveFields: list(sensitive), safeFields: list(safe),
         filters: { ...ps.filters, errorMessages: lines(filterMessages), releases: lines(filterReleases) },
+        storeAttachments: ps.storeAttachments,
       });
       setMsg("Saved.");
     } catch (err) { setError((err as Error).message); }
@@ -115,6 +116,10 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
         </label>
         <label>Never remove these fields
           <input placeholder="e.g. session_count" value={safe} onChange={(e) => setSafe(e.target.value)} />
+        </label>
+        <label className="inline">
+          <input type="checkbox" checked={ps.storeAttachments} onChange={(e) => setPs({ ...ps, storeAttachments: e.target.checked })} />
+          Store files the SDK attaches to errors (log files, screenshots). Files can&apos;t be scrubbed, so turn this off if they may hold personal data.
         </label>
 
         <h2>Inbound filters</h2>

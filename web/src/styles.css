@@ -436,3 +436,5 @@ button.small { font-size: 0.8rem; padding: 5px 12px; }
 .feedback-message { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
 .feedback-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 8px; }
 .feedback-meta .ellipsis { max-width: 420px; }
+
+.attachment-preview { max-height: 360px; overflow: auto; background: var(--code-bg); padding: 10px; border-radius: 6px; font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }

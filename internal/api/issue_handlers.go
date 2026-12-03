@@ -411,6 +411,8 @@ func (s *Server) getEvent(w http.ResponseWriter, r *http.Request) {
 		Payload json.RawMessage `json:"payload"`
 		Prev    *string         `json:"prev"` // older event id
 		Next    *string         `json:"next"` // newer event id
+
+		Attachments []attachmentInfo `json:"attachments"`
 	}
 	ctx := r.Context()
 	var sealed []byte
@@ -434,6 +436,14 @@ func (s *Server) getEvent(w http.ResponseWriter, r *http.Request) {
 			resp.Payload = pt
 		}
 		resp.ID = strings.ReplaceAll(eid.String(), "-", "")
+		rows, err := tx.Query(ctx, `SELECT id, name, content_type, kind, size FROM attachments
+			WHERE project_id = (SELECT project_id FROM issues WHERE id = $1) AND event_id = $2 ORDER BY name`, id, eid)
+		if err != nil {
+			return err
+		}
+		if resp.Attachments, err = pgx.CollectRows(rows, pgx.RowToStructByPos[attachmentInfo]); err != nil {
+			return err
+		}
 		neighbor := func(op, dir string) (*string, error) {
 			var n uuid.UUID
 			err := tx.QueryRow(ctx, `SELECT id FROM events WHERE issue_id = $1 AND received_at `+op+` $2
@@ -447,7 +457,6 @@ func (s *Server) getEvent(w http.ResponseWriter, r *http.Request) {
 			s := strings.ReplaceAll(n.String(), "-", "")
 			return &s, nil
 		}
-		var err error
 		if resp.Prev, err = neighbor("<", "DESC"); err != nil {
 			return err
 		}

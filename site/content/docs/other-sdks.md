@@ -25,7 +25,8 @@ That covers Go, Java and Kotlin, PHP and Laravel, Ruby and Rails, .NET, Rust, El
 | Log records | Shown on [Logs](/docs/logs/) |
 | Cron check-ins | Update [cron monitors](/docs/cron-monitors/) |
 | User feedback (`feedback` and `user_report` items) | Shown under [User feedback](/docs/user-feedback/) |
-| Sessions, attachments, replays, profiles, client reports | Accepted and discarded, so SDKs don't retry them |
+| Attachments | Kept with the event: see [Attachments](/docs/attachments/) |
+| Sessions, replays, profiles, client reports | Accepted and discarded, so SDKs don't retry them |
 
 Everything is [scrubbed](/docs/data-scrubbing/) before it is stored.
 
