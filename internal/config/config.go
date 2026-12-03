@@ -48,6 +48,8 @@ type Config struct {
 	// EncryptionKey (base64, 32 bytes) enables encryption of stored event
 	// payloads. Losing it makes encrypted events unreadable.
 	EncryptionKey string
+	// EncryptionKeyPrevious is the master key being rotated away from (see errorlens rotate-encryption-key).
+	EncryptionKeyPrevious string
 
 	// TenantDomain (hosted mode), e.g. "errorlens.io": each organization's
 	// dashboard lives at <org-slug>.<TenantDomain>, while sign-in, sign-up and
@@ -203,6 +205,10 @@ func Load(getenv func(string) string) (*Config, error) {
 	}
 	cfg.SignupEnabled = isTrue(get("ERRORLENS_SIGNUP_ENABLED", "false"))
 	cfg.EncryptionKey = get("ERRORLENS_ENCRYPTION_KEY", "")
+	cfg.EncryptionKeyPrevious = get("ERRORLENS_ENCRYPTION_KEY_PREVIOUS", "")
+	if cfg.EncryptionKeyPrevious != "" && cfg.EncryptionKey == "" {
+		return nil, errors.New("ERRORLENS_ENCRYPTION_KEY_PREVIOUS needs ERRORLENS_ENCRYPTION_KEY (the new key)")
+	}
 	q, err := strconv.ParseInt(get("ERRORLENS_FREE_EVENT_QUOTA", "5000"), 10, 64)
 	if err != nil || q < 0 {
 		return nil, fmt.Errorf("ERRORLENS_FREE_EVENT_QUOTA must be a non-negative number")

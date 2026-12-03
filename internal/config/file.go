@@ -14,7 +14,7 @@ import (
 // Settings are every ERRORLENS_* setting. An errorlens.yaml file may set any of them, by the same name in
 // lowercase without the prefix (database_url, email_provider, ...). Environment variables win over the file.
 var Settings = []string{
-	"ALLOW_PRIVATE_WEBHOOKS", "DATABASE_URL", "EMAIL_API_KEY", "EMAIL_FROM", "EMAIL_PROVIDER", "ENCRYPTION_KEY",
+	"ALLOW_PRIVATE_WEBHOOKS", "DATABASE_URL", "EMAIL_API_KEY", "EMAIL_FROM", "EMAIL_PROVIDER", "ENCRYPTION_KEY", "ENCRYPTION_KEY_PREVIOUS",
 	"FREE_EVENT_QUOTA", "LISTEN_ADDR", "LOG_LEVEL", "MAILGUN_DOMAIN", "MAILGUN_REGION", "METRICS_ADDR",
 	"OIDC_ALLOWED_DOMAINS", "OIDC_AUTO_JOIN_ORG", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_DEFAULT_ROLE",
 	"OIDC_ISSUER", "OIDC_NAME", "PUBLIC_URL", "SESSION_TTL", "SES_ACCESS_KEY_ID", "SES_REGION",

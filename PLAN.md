@@ -412,8 +412,9 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
   vulnerabilities (Go 1.27.4) and go-jose CVE-2026-116587. Releases already carry SBOM and provenance.
 - [x] API token scopes (read, issues:write, releases:write, admin) and expiry; tokens are hashed, tied to
   their creator's current membership and role, and limited to organization routes.
-- [ ] Encryption key rotation (re-wrap organization keys with a new master key): needs a careful migration
-  plan and a backup first; not started.
+- [x] Encryption key rotation: ERRORLENS_ENCRYPTION_KEY_PREVIOUS (keys move to the new master key as
+  they're used, compare-and-swap) and `errorlens rotate-encryption-key` (re-wrap all, verify each, all or
+  nothing). Tested with the real binary: encrypt with A, rotate to B, read with B alone, A refused.
 - [x] Ingest abuse: per-key rate limits, inbound filters (extensions, localhost, crawlers, message and
   release patterns), spike protection (orgs with a quota). Docs: /docs/filters-and-limits/.
 - [ ] External penetration test and a public security.txt / disclosure policy (needs the owner).

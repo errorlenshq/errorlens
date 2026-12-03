@@ -56,6 +56,7 @@ Commands:
   sourcemaps upload   Upload JavaScript source maps for a release (see --help)
   demo --dsn DSN      Send realistic sample data to a project
   email-test --to ADDRESS   Send a test email with the configured provider
+  rotate-encryption-key     Move every organization key to a new ERRORLENS_ENCRYPTION_KEY
 
 Configuration is read from environment variables and, if present, a YAML file (ERRORLENS_CONFIG,
 default /etc/errorlens/errorlens.yaml) with the same names in lowercase without the prefix,
@@ -77,6 +78,7 @@ e.g. "public_url: https://errors.example.com". Environment variables win.
   ERRORLENS_ALLOW_PRIVATE_WEBHOOKS  Allow alert webhooks to private addresses (default false)
   ERRORLENS_SIGNUP_ENABLED   Let anyone create an organization (hosted mode, default false)
   ERRORLENS_ENCRYPTION_KEY   Base64 32-byte key; encrypts stored event payloads (openssl rand -base64 32)
+  ERRORLENS_ENCRYPTION_KEY_PREVIOUS   The old key while rotating to a new ERRORLENS_ENCRYPTION_KEY
   ERRORLENS_FREE_EVENT_QUOTA Monthly events for organizations created by sign-up (default 5000)
   ERRORLENS_OIDC_ISSUER, _CLIENT_ID, _CLIENT_SECRET, _NAME, _AUTO_JOIN_ORG, _DEFAULT_ROLE, _ALLOWED_DOMAINS   SSO
   ERRORLENS_STRIPE_SECRET_KEY, _WEBHOOK_SECRET, _PLANS (id:price_id:events,...)   Hosted billing
@@ -116,6 +118,8 @@ func run(args []string) error {
 		return healthcheck()
 	case "email-test":
 		return emailTestCmd(args[1:])
+	case "rotate-encryption-key":
+		return rotateKeyCmd()
 	case "sourcemaps":
 		return sourcemapsCmd(args[1:])
 	case "demo":
@@ -127,6 +131,42 @@ func run(args []string) error {
 		printUsage()
 		return fmt.Errorf("unknown command %q", args[0])
 	}
+}
+
+// openKeyring opens the encryption keyring, including the previous master key during a rotation.
+func openKeyring(cfg *config.Config, d *db.DB, masterKey []byte) (*crypto.Keyring, error) {
+	if cfg.EncryptionKeyPrevious == "" {
+		return crypto.NewKeyring(d, masterKey)
+	}
+	prev, err := crypto.ParseMasterKey(cfg.EncryptionKeyPrevious)
+	if err != nil {
+		return nil, fmt.Errorf("ERRORLENS_ENCRYPTION_KEY_PREVIOUS: %w", err)
+	}
+	return crypto.NewKeyring(d, masterKey, prev)
+}
+
+// rotateKeyCmd re-wraps every organization's data key with the new master key.
+func rotateKeyCmd() error {
+	return withDB(func(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger) error {
+		if cfg.EncryptionKeyPrevious == "" {
+			return errors.New("set ERRORLENS_ENCRYPTION_KEY to the new key and ERRORLENS_ENCRYPTION_KEY_PREVIOUS to the current one, then run this again")
+		}
+		master, err := crypto.ParseMasterKey(cfg.EncryptionKey)
+		if err != nil {
+			return err
+		}
+		k, err := openKeyring(cfg, d, master)
+		if err != nil {
+			return err
+		}
+		n, err := k.RotateAll(ctx)
+		if err != nil {
+			return fmt.Errorf("rotation stopped, nothing changed: %w", err)
+		}
+		fmt.Printf("Re-wrapped %d organization key(s) with the new master key and checked each one.\n"+
+			"Remove ERRORLENS_ENCRYPTION_KEY_PREVIOUS and restart; keep a copy of the old key until your backups no longer need it.\n", n)
+		return nil
+	})
 }
 
 // startMetrics serves Prometheus metrics on cfg.MetricsAddr, a listener of its own, so they never reach the
@@ -264,7 +304,7 @@ func serve(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger, 
 	if err != nil {
 		return err
 	}
-	keyring, err := crypto.NewKeyring(d, masterKey)
+	keyring, err := openKeyring(cfg, d, masterKey)
 	if err != nil {
 		return err
 	}

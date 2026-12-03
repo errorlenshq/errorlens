@@ -37,3 +37,18 @@ Events received afterwards are encrypted; existing events stay readable as they 
 > **Back up the key.** It is the only way to read encrypted events. If it is lost, they cannot be recovered — by you or by anyone else.
 
 Issue titles, culprits, tags and counts stay unencrypted so you can still search, sort and filter issues.
+
+## Rotating the key
+
+Rotate the master key if it might have leaked, or on a schedule. The events themselves aren't re-encrypted; only each organization's small data key gets a new wrapping, so this takes seconds and causes no downtime.
+
+1. Back up the database and the current key.
+2. Generate a new key, set it as `ERRORLENS_ENCRYPTION_KEY`, set the old one as `ERRORLENS_ENCRYPTION_KEY_PREVIOUS`, and restart. Everything stays readable. Each organization's key moves to the new master key the first time it's used.
+3. Move the rest at once and check each one:
+
+   ```bash
+   docker compose -f deploy/docker-compose.yml exec errorlens errorlens rotate-encryption-key
+   ```
+
+   If any key can't be opened with either master key, nothing is changed and you're told which organization failed.
+4. Remove `ERRORLENS_ENCRYPTION_KEY_PREVIOUS` and restart. Keep the old key with your older backups: a backup taken before the rotation still needs it.
