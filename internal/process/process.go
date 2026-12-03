@@ -34,7 +34,8 @@ const processSQL = `
 		RETURNING id, true AS inserted, false AS regressed
 	), tgt AS (
 		-- the issue this fingerprint belongs to: itself, or the issue it was merged into
-		SELECT COALESCE(merged_into, id) AS id FROM issues WHERE project_id = $2 AND hash = $5
+		-- routed: arrived through a merged fingerprint, so it doesn't rename the issue
+		SELECT COALESCE(merged_into, id) AS id, merged_into IS NOT NULL AS routed FROM issues WHERE project_id = $2 AND hash = $5
 	), reg AS (
 		UPDATE issues SET
 			status       = 'unresolved',
@@ -43,9 +44,9 @@ const processSQL = `
 			times_seen   = times_seen + 1,
 			last_seen    = GREATEST(last_seen, $10),
 			first_seen   = LEAST(first_seen, $10),
-			title        = $6,
-			culprit      = $7,
-			level        = $8,
+			title        = CASE WHEN (SELECT routed FROM tgt) THEN title ELSE $6 END,
+			culprit      = CASE WHEN (SELECT routed FROM tgt) THEN culprit ELSE $7 END,
+			level        = CASE WHEN (SELECT routed FROM tgt) THEN level ELSE $8 END,
 			last_release = CASE WHEN $11 <> '' THEN $11 ELSE last_release END,
 			user_count   = user_count + (COALESCE($18::text, '') <> '' AND NOT EXISTS (
 				SELECT 1 FROM issue_users u WHERE u.issue_id = issues.id AND u.user_key = $18::text))::int
@@ -98,7 +99,9 @@ const processSQL = `
 		RETURNING issue_id
 	), pend AS (
 		INSERT INTO issue_pending (issue_id, org_id, seen_at, title, culprit, level, release, new_user)
-		SELECT up.id, $1, $10, $6, $7, $8, $11, EXISTS (SELECT 1 FROM iusr) FROM up WHERE NOT up.inserted AND NOT up.regressed
+		SELECT up.id, $1, $10, COALESCE(m.title, $6), COALESCE(m.culprit, $7), COALESCE(m.level, $8), $11, EXISTS (SELECT 1 FROM iusr)
+		FROM up LEFT JOIN issues m ON m.id = up.id AND (SELECT routed FROM tgt)
+		WHERE NOT up.inserted AND NOT up.regressed
 	)
 	SELECT id, inserted, regressed, false FROM up
 	UNION ALL

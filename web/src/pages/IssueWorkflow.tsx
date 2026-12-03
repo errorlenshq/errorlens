@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { ActivityEntry, api, Issue, IssueChange, Member, Priority } from "../api";
+import { ActivityEntry, api, Issue, IssueChange, Member, MergedIssue, Priority } from "../api";
 import { TimeAgo } from "../ui";
 
 export const PRIORITIES: Priority[] = ["high", "medium", "low"];
@@ -103,10 +103,12 @@ function describe(e: ActivityEntry, members: Map<string, string>): string {
     case "unarchived":
       return d.reason === "escalating" ? "It escalated and was unarchived"
         : d.reason === "count" ? "It reached its event count and was unarchived" : "Its archive time was up";
-    case "merged":
-      return `merged ${d.count ?? ""} issue(s) into this one`;
+    case "merged": {
+      const n = Number(d.count ?? 0);
+      return `merged ${n === 1 ? "an issue" : `${n} issues`} into this one`;
+    }
     case "unmerged":
-      return "split events back out into their own issue";
+      return d.from ? `split this out of issue #${d.from}` : `split "${d.title ?? "an issue"}" back out (${d.events ?? 0} ${d.events === 1 ? "event" : "events"})`;
   }
   return e.kind;
 }
@@ -171,6 +173,41 @@ export function Activity({ org, issueId, canComment, me, isAdmin, refreshKey }: 
         </form>
       )}
       {error && <p className="error">{error}</p>}
+    </section>
+  );
+}
+
+/** MergedIssues: the issues merged into this one, each of which can be split back out. */
+export function MergedIssues({ org, issueId, canEdit, refreshKey, onUnmerged }: {
+  org: string; issueId: number; canEdit: boolean; refreshKey: unknown; onUnmerged: () => void;
+}) {
+  const [list, setList] = useState<MergedIssue[]>([]);
+  const [error, setError] = useState("");
+  const load = useCallback(() => { api.mergedIssues(org, issueId).then(setList).catch(() => setList([])); }, [org, issueId]);
+  useEffect(load, [load, refreshKey]);
+  if (list.length === 0) return null;
+
+  const unmerge = async (m: MergedIssue) => {
+    if (!confirm(`Split "${m.title}" back out into its own issue, with its events?`)) return;
+    setError("");
+    try { await api.unmergeIssue(org, issueId, m.id); load(); onUnmerged(); } catch (e) { setError((e as Error).message); }
+  };
+  return (
+    <section className="card merged-issues">
+      <h2>Merged issues</h2>
+      <p className="muted small">New events of these go to this issue.</p>
+      <ul>
+        {list.map((m) => (
+          <li key={m.id}>
+            <div className="merged-title" title={m.title}>{m.title}</div>
+            <div className="muted small">
+              <span className="mono">{m.culprit || "—"}</span> · {m.count.toLocaleString()} {m.count === 1 ? "event" : "events"} when merged
+              {canEdit && <> · <button className="link-btn small" onClick={() => unmerge(m)}>Unmerge</button></>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {error && <p className="error small">{error}</p>}
     </section>
   );
 }

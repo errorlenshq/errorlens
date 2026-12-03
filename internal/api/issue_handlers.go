@@ -262,7 +262,7 @@ func (s *Server) getIssue(w http.ResponseWriter, r *http.Request) {
 	var tags []tagSummary
 	err := s.db.InScope(r.Context(), scope(r), func(tx pgx.Tx) error {
 		if err := scanIssue(tx.QueryRow(r.Context(), `SELECT `+issueColumns+`
-			FROM `+issueFrom+` WHERE i.id = $1`, id), &is); err != nil {
+			FROM `+issueFrom+` WHERE i.id = (SELECT COALESCE(merged_into, id) FROM issues WHERE id = $1)`, id), &is); err != nil {
 			return err
 		}
 		list := []Issue{is}

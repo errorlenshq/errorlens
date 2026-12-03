@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, EventDetail, Issue, Payload, TagSummary } from "../api";
-import { Activity, IssueControls, statusText } from "./IssueWorkflow";
+import { Activity, IssueControls, MergedIssues, statusText } from "./IssueWorkflow";
 import { linkProps, base } from "../router";
 import { Bars, formatCount, Level, TimeAgo } from "../ui";
 
@@ -15,7 +15,15 @@ export function IssueDetailPage({ org, id, role, me }: { org: string; id: number
   useEffect(() => {
     setIssue(null);
     setEventId("latest");
-    api.issue(org, id).then((d) => { setIssue(d.issue); setTags(d.tags); }).catch((e) => setError(e.message));
+    api.issue(org, id).then((d) => {
+      // a merged issue's address shows the issue it was merged into
+      if (d.issue.id !== id) {
+        history.replaceState(null, "", `${base(org)}/issues/${d.issue.id}`);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+        return;
+      }
+      setIssue(d.issue); setTags(d.tags);
+    }).catch((e) => setError(e.message));
   }, [org, id]);
 
   useEffect(() => {
@@ -100,6 +108,8 @@ export function IssueDetailPage({ org, id, role, me }: { org: string; id: number
               </div>
             ))}
           </section>
+          <MergedIssues org={org} issueId={issue.id} canEdit={canEdit} refreshKey={changes}
+            onUnmerged={() => { api.issue(org, id).then((d) => { setIssue(d.issue); setTags(d.tags); }); setChanges((n) => n + 1); }} />
         </aside>
       </div>
     </>

@@ -425,7 +425,8 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] Priority (high/medium/low, set automatically from level and handled/unhandled, editable).
 - [x] Archive with conditions: until escalating, for N events, for a duration, forever; escalation detection.
 - [x] Resolve in next release; regression detection against the resolving release. ("In a commit" waits for 16.3 commit tracking.)
-- [ ] Merge and unmerge issues; per-project grouping rules (fingerprint and stack-trace rules).
+- [x] Merge and unmerge issues.
+- [ ] Per-project grouping rules (fingerprint and stack-trace rules).
 - [x] Search language (`is:`, `level:`, `release:`, `environment:`, `user.email:`, `tag:value`, `!`, ranges),
   saved views, environment filter, bulk actions.
 - [x] Per-issue tag distribution (top values with share), users affected, first/last release, sparklines.

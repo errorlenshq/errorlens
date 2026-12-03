@@ -171,7 +171,7 @@ func neededScope(method, path string) string {
 }
 
 var (
-	issueWritePath   = regexp.MustCompile(`^/api/0/organizations/[^/]+/issues(/[0-9]+(/comments(/[0-9]+)?)?)?$`)
+	issueWritePath   = regexp.MustCompile(`^/api/0/organizations/[^/]+/issues(/merge|/[0-9]+(/comments(/[0-9]+)?|/unmerge)?)?$`)
 	releaseFilesPath = regexp.MustCompile(`^/api/0/organizations/[^/]+/projects/[^/]+/releases/[^/]+/files$`)
 )
 

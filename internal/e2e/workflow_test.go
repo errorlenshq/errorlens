@@ -530,3 +530,112 @@ func TestSavedSearches(t *testing.T) {
 		t.Errorf("admin delete shared = %d", code)
 	}
 }
+
+func TestMergeAndUnmerge(t *testing.T) {
+	a := newApp(t, false)
+	key, seq := a.bootstrap("python")
+	viewer := a.join("viewer@example.com", "viewer")
+	ev := func(typ, extra string) string {
+		return `{"level":"error","exception":{"values":[{"type":"` + typ + `","value":"boom"}]}` + extra + `}`
+	}
+	for i := 0; i < 3; i++ {
+		a.sendEvent(key, seq, ev("Alpha", `,"environment":"production","user":{"id":"u1"}`))
+	}
+	a.sendEvent(key, seq, ev("Beta", `,"environment":"staging","release":"web@0.9.0","user":{"id":"u2"}`))
+	a.sendEvent(key, seq, ev("Gamma", ``))
+	alpha, beta, gamma := a.issueByTitle("Alpha"), a.issueByTitle("Beta"), a.issueByTitle("Gamma")
+	a.req("POST", fmt.Sprintf("/api/0/organizations/acme/issues/%d/comments", beta.ID), map[string]string{"text": "beta note"}, nil)
+
+	// another project's issue can't join
+	_, b := a.req("POST", "/api/0/organizations/acme/projects", map[string]string{"name": "Other", "platform": "python"}, nil)
+	var p struct{ DSN string }
+	json.Unmarshal(b, &p)
+	at, slash := strings.Index(p.DSN, "@"), strings.LastIndex(p.DSN, "/")
+	a.sendEvent(p.DSN[strings.Index(p.DSN, "//")+2:at], p.DSN[slash+1:], ev("Delta", ``))
+	delta := a.issueByTitle("Delta")
+	merge := func(ids ...int64) (int, []byte) {
+		return a.req("POST", "/api/0/organizations/acme/issues/merge", map[string]any{"ids": ids}, nil)
+	}
+	if code, b := merge(alpha.ID, delta.ID); code != 400 || !strings.Contains(string(b), "same project") {
+		t.Fatalf("cross-project merge = %d %s", code, b)
+	}
+	if code, _ := merge(alpha.ID); code != 400 {
+		t.Fatalf("merge one = %d", code)
+	}
+	if code, _ := merge(alpha.ID, 999999); code != 404 {
+		t.Fatalf("merge unknown = %d", code)
+	}
+	if code, _ := viewer.req("POST", "/api/0/organizations/acme/issues/merge", map[string]any{"ids": []int64{alpha.ID, beta.ID}}); code != 403 {
+		t.Fatalf("viewer merge = %d", code)
+	}
+
+	// merge beta and gamma into alpha (the busiest)
+	code, b := merge(beta.ID, gamma.ID, alpha.ID)
+	if code != 200 || !strings.Contains(string(b), fmt.Sprintf(`"id":%d`, alpha.ID)) {
+		t.Fatalf("merge = %d %s", code, b)
+	}
+	got := a.issueByTitle("Alpha")
+	if got.Count != 5 || got.UserCount != 2 {
+		t.Fatalf("merged alpha: count %d users %d", got.Count, got.UserCount)
+	}
+	if s := a.search("", "status=all"); s != "Alpha,Delta" {
+		t.Fatalf("list after merge: %s", s)
+	}
+	if s := a.search("environment:staging"); s != "Alpha" {
+		t.Fatalf("merged facets: %s", s)
+	}
+	_, b = a.req("GET", fmt.Sprintf("/api/0/organizations/acme/issues/%d/events?limit=100", alpha.ID), nil, nil)
+	if n := strings.Count(string(b), `"eventID"`) + strings.Count(string(b), `"id"`); n < 5 {
+		t.Fatalf("events after merge: %s", b)
+	}
+	// a merged issue's page shows the issue it went into
+	_, b = a.req("GET", fmt.Sprintf("/api/0/organizations/acme/issues/%d", gamma.ID), nil, nil)
+	if !strings.Contains(string(b), fmt.Sprintf(`"id":%d`, alpha.ID)) {
+		t.Fatalf("tombstone page: %s", b)
+	}
+	// and can't be changed on its own
+	if code, _ := a.setIssue(gamma.ID, map[string]any{"status": "resolved"}); code != 404 {
+		t.Fatalf("update merged = %d", code)
+	}
+	act := strings.Join(a.activity(alpha.ID), " | ")
+	if !strings.Contains(act, "comment:beta note") || !strings.HasSuffix(act, "merged") {
+		t.Fatalf("activity after merge: %s", act)
+	}
+
+	// new events of a merged fingerprint land in the merged issue
+	a.sendEvent(key, seq, ev("Beta", `,"environment":"staging","user":{"id":"u3"}`))
+	if got := a.issueByTitle("Alpha"); got.Count != 6 || got.UserCount != 3 {
+		t.Fatalf("routed: count %d users %d", got.Count, got.UserCount)
+	}
+
+	// the merged list, then unmerge beta with its two events
+	_, b = a.req("GET", fmt.Sprintf("/api/0/organizations/acme/issues/%d/merged", alpha.ID), nil, nil)
+	if !strings.Contains(string(b), "Beta") || !strings.Contains(string(b), "Gamma") {
+		t.Fatalf("merged list: %s", b)
+	}
+	code, b = a.req("POST", fmt.Sprintf("/api/0/organizations/acme/issues/%d/unmerge", alpha.ID), map[string]any{"issue": beta.ID}, nil)
+	if code != 200 || !strings.Contains(string(b), `"events":2`) {
+		t.Fatalf("unmerge = %d %s", code, b)
+	}
+	if code, _ := a.req("POST", fmt.Sprintf("/api/0/organizations/acme/issues/%d/unmerge", alpha.ID), map[string]any{"issue": beta.ID}, nil); code != 404 {
+		t.Fatalf("unmerge twice = %d", code)
+	}
+	if code, _ := a.req("POST", fmt.Sprintf("/api/0/organizations/acme/issues/%d/unmerge", alpha.ID), map[string]any{"issue": delta.ID}, nil); code != 404 {
+		t.Fatalf("unmerge a stranger = %d", code)
+	}
+	b2 := a.issueByTitle("Beta")
+	if b2.Status != "unresolved" || b2.Count != 2 || b2.UserCount != 2 {
+		t.Fatalf("unmerged beta: %+v", b2)
+	}
+	if got := a.issueByTitle("Alpha"); got.Count != 4 {
+		t.Fatalf("alpha after unmerge: %d", got.Count)
+	}
+	// beta's fingerprint routes to beta again
+	a.sendEvent(key, seq, ev("Beta", ``))
+	if got := a.issueByTitle("Beta"); got.Count != 3 {
+		t.Fatalf("beta after unmerge: %d", got.Count)
+	}
+	if s := a.search("environment:staging"); s != "Alpha,Beta" {
+		t.Fatalf("facets after unmerge: %s", s)
+	}
+}

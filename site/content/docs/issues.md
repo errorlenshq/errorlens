@@ -99,6 +99,16 @@ ErrorLens.withScope((scope) => {
 });
 ```
 
+## Merging issues
+
+Sometimes one bug shows up as several issues — say, the same failure raised from two code paths. Tick them in the list and click **Merge**. They become one issue: the one with the most events is kept, and the others' events, comments, environments, releases and users move into it. Its counts add up, and new events of the merged issues' fingerprints keep arriving in it.
+
+Merging works within one project. Members, admins and owners can merge; the activity records who merged what.
+
+To undo it, open the issue and use **Unmerge** next to the issue in **Merged issues**. That issue comes back on its own, with the events that carry its fingerprint and the new events that arrive for it afterwards. Comments made after the merge stay on the issue they were written on. Events stored before ErrorLens recorded fingerprints per event (older than this feature) stay in the merged issue.
+
+To always group certain errors together instead, set a [custom fingerprint](#custom-fingerprints) in the SDK.
+
 ## Triage
 
 Open an issue and use the controls at the top right. Members, admins and owners can change an issue; viewers can only look.

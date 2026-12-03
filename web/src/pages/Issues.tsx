@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api, Issue, IssueChange, Priority, Project, SavedSearch } from "../api";
-import { linkProps, setQuery, base } from "../router";
+import { linkProps, navigate, setQuery, base } from "../router";
 import { Bars, Empty, formatCount, Level, TimeAgo } from "../ui";
 
 const STATUSES = [
@@ -70,6 +70,16 @@ export function IssuesPage({ org, search, canEdit, isAdmin }: { org: string; sea
     } catch (e) { setError((e as Error).message); }
   };
 
+  const merge = async () => {
+    if (!confirm(`Merge these ${selected.size} issues into one? Their events and comments go to the issue with the most events; you can split them out again.`)) return;
+    setError("");
+    try {
+      const r = await api.mergeIssues(org, [...selected]);
+      setSelected(new Set());
+      navigate(`${base(org)}/issues/${r.id}`);
+    } catch (e) { setError((e as Error).message); }
+  };
+
   // Debounced search box.
   useEffect(() => {
     const t = setTimeout(() => text !== query && setQuery({ query: text, offset: "" }), 300);
@@ -131,6 +141,7 @@ export function IssuesPage({ org, search, canEdit, isAdmin }: { org: string; sea
               <button className="small" onClick={() => bulk({ status: "resolved" })}>Resolve</button>
               <button className="ghost small" onClick={() => bulk({ status: "ignored", archive: { untilEscalating: true } })}>Archive until escalating</button>
               <button className="ghost small" onClick={() => bulk({ assignee: "me" })}>Assign to me</button>
+              {selected.size > 1 && <button className="ghost small" onClick={merge}>Merge</button>}
               <select aria-label="Set priority" value="" onChange={(e) => e.target.value && bulk({ priority: e.target.value as Priority })}>
                 <option value="">Set priority…</option>
                 <option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>

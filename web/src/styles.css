@@ -416,3 +416,6 @@ button.small { font-size: 0.8rem; padding: 5px 12px; }
 .search-help dd { margin: 0; font-size: 0.85rem; }
 @media (max-width: 640px) { .search-help dl { grid-template-columns: 1fr; } .search-help .help-row { grid-template-columns: 1fr; gap: 0; } }
 .col-users { color: var(--muted); font-weight: 500; }
+
+.merged-issues ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.merged-issues .merged-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

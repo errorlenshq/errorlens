@@ -39,6 +39,7 @@ export type Issue = {
   resolvedInRelease: string | null;
   archive: ArchiveState | null;
 };
+export type MergedIssue = { id: number; title: string; culprit: string; count: number; lastSeen: string };
 export type SavedSearch = { id: string; name: string; query: string; sort: string; shared: boolean; mine: boolean; createdAt: string };
 export type TagSummary = { key: string; total: number; values: { value: string; count: number }[] };
 
@@ -226,6 +227,10 @@ export const api = {
   updateIssue: (org: string, id: number, change: IssueChange) => request<Issue>("PUT", `/organizations/${org}/issues/${id}`, change),
   bulkUpdateIssues: (org: string, ids: number[], change: IssueChange) =>
     request<{ updated: number }>("PUT", `/organizations/${org}/issues`, { ids, ...change }),
+  mergeIssues: (org: string, ids: number[]) => request<{ id: number; merged: number }>("POST", `/organizations/${org}/issues/merge`, { ids }),
+  mergedIssues: (org: string, id: number) => request<MergedIssue[]>("GET", `/organizations/${org}/issues/${id}/merged`),
+  unmergeIssue: (org: string, id: number, issue: number) =>
+    request<{ id: number; events: number }>("POST", `/organizations/${org}/issues/${id}/unmerge`, { issue }),
   environments: (org: string) => request<string[]>("GET", `/organizations/${org}/environments`),
   savedSearches: (org: string) => request<SavedSearch[]>("GET", `/organizations/${org}/saved-searches`),
   saveSearch: (org: string, s: { name: string; query: string; sort: string; shared: boolean }) =>
