@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
+	"sort"
 	"strings"
 	"testing"
 
@@ -63,12 +65,13 @@ func (a *app) sendEvent(key, seq, ev string) {
 }
 
 type issueView struct {
-	ID       int64
-	Status   string
-	Priority string
-	Count    int64
-	Assignee *struct{ ID, Email string }
-	Archive  *struct {
+	ID        int64
+	Status    string
+	Priority  string
+	Count     int64
+	UserCount int64
+	Assignee  *struct{ ID, Email string }
+	Archive   *struct {
 		UntilTimesSeen  *int64
 		UntilEscalating bool
 	}
@@ -349,5 +352,181 @@ func TestResolveInNextRelease(t *testing.T) {
 	a.sendEvent(key, seq, `{"message":"no release here"}`)
 	if code, _ := a.setIssue(a.issueByTitle("no release here").ID, map[string]any{"status": "resolved", "inNextRelease": true}); code != 400 {
 		t.Fatalf("in next release without a release = %d", code)
+	}
+}
+
+// search runs an issue search and returns the matching titles, sorted, or the error message.
+func (a *app) search(query string, extra ...string) string {
+	a.t.Helper()
+	a.drain()
+	process.FlushPending(context.Background(), a.db)
+	path := "/api/0/organizations/acme/issues?limit=100&query=" + url.QueryEscape(query)
+	for _, e := range extra {
+		path += "&" + e
+	}
+	code, b := a.req("GET", path, nil, nil)
+	if code != 200 {
+		var e struct{ Error string }
+		json.Unmarshal(b, &e)
+		return fmt.Sprintf("%d %s", code, e.Error)
+	}
+	var resp struct {
+		Issues []struct {
+			Title     string
+			UserCount int64
+		}
+	}
+	json.Unmarshal(b, &resp)
+	var titles []string
+	for _, is := range resp.Issues {
+		titles = append(titles, strings.SplitN(is.Title, ":", 2)[0])
+	}
+	sort.Strings(titles)
+	return strings.Join(titles, ",")
+}
+
+func TestIssueSearch(t *testing.T) {
+	a := newApp(t, false)
+	key, seq := a.bootstrap("python")
+	ev := func(typ, extra string) string {
+		return `{"level":"error","exception":{"values":[{"type":"` + typ + `","value":"boom"}]}` + extra + `}`
+	}
+	a.sendEvent(key, seq, ev("Alpha", `,"environment":"production","release":"web@1.2.0","tags":{"browser":"Chrome"},"user":{"email":"ann@example.com"}`))
+	a.sendEvent(key, seq, ev("Alpha", `,"environment":"production","release":"web@1.3.0","tags":{"browser":"Chrome"},"user":{"email":"bob@example.com"}`))
+	a.sendEvent(key, seq, ev("Alpha", `,"environment":"production","release":"web@1.3.0","user":{"email":"bob@example.com"}`))
+	a.sendEvent(key, seq, ev("Beta", `,"environment":"staging","release":"web@2.0.0","tags":{"browser":"Firefox"},"user":{"id":"7"}`))
+	a.sendEvent(key, seq, `{"level":"warning","message":"Gamma low disk","environment":"production"}`)
+
+	alpha := a.issueByTitle("Alpha")
+	if alpha.Count != 3 {
+		t.Fatalf("alpha count = %d", alpha.Count)
+	}
+	a.setIssue(alpha.ID, map[string]any{"assignee": "me"})
+	a.setIssue(a.issueByTitle("Beta").ID, map[string]any{"status": "resolved"})
+
+	for q, want := range map[string]string{
+		"":                                "Alpha,Gamma low disk",
+		"is:resolved":                     "Beta",
+		"is:[resolved,unresolved]":        "Alpha,Beta,Gamma low disk",
+		"!is:resolved":                    "Alpha,Gamma low disk",
+		"is:unresolved level:warning":     "Gamma low disk",
+		"!level:warning":                  "Alpha",
+		"level:[error,warning]":           "Alpha,Gamma low disk",
+		"environment:staging is:resolved": "Beta",
+		"environment:production":          "Alpha,Gamma low disk",
+		"env:prod*":                       "Alpha,Gamma low disk",
+		"release:web@1.3.0":               "Alpha",
+		"release:web@2.*":                 "",
+		"release:web@2.* is:resolved":     "Beta",
+		"first_release:web@1.2.0":         "Alpha",
+		"browser:Chrome":                  "Alpha",
+		"browser:Firefox is:resolved":     "Beta",
+		"!browser:Chrome":                 "Gamma low disk",
+		"has:browser":                     "Alpha",
+		"user.email:bob@example.com":      "Alpha",
+		"user.id:7 is:resolved":           "Beta",
+		"assigned:me":                     "Alpha",
+		"is:unassigned":                   "Gamma low disk",
+		"assigned:o@example.com":          "Alpha",
+		"assigned:none":                   "Gamma low disk",
+		"times_seen:>2":                   "Alpha",
+		"times_seen:<=1":                  "Gamma low disk",
+		"users:2":                         "Alpha",
+		"users:0":                         "Gamma low disk",
+		"age:-1h":                         "Alpha,Gamma low disk",
+		"age:+1h":                         "",
+		"priority:low":                    "Gamma low disk",
+		"disk":                            "Gamma low disk",
+		"level:warning disk":              "Gamma low disk",
+		"level:error disk":                "",
+		`"low disk" project:web`:          "Gamma low disk",
+		"project:nope":                    "",
+		"is:sleeping":                     "400 is:sleeping isn't a filter; use unresolved, resolved, archived, regressed, assigned or unassigned",
+		"times_seen:many":                 "400 times_seen:many isn't a number; try times_seen:>100",
+	} {
+		if got := a.search(q); got != want {
+			t.Errorf("search %q:\n got %s\nwant %s", q, got, want)
+		}
+	}
+
+	// the environment filter and the users-affected sort
+	if got := a.search("", "environment=staging", "status=all"); got != "Beta" {
+		t.Errorf("environment=staging: %s", got)
+	}
+	if got := a.search("", "sort=users"); got != "Alpha,Gamma low disk" {
+		t.Errorf("sort=users: %s", got)
+	}
+	_, b := a.req("GET", "/api/0/organizations/acme/environments", nil, nil)
+	if string(b) != `["production","staging"]`+"\n" && string(b) != `["production","staging"]` {
+		t.Errorf("environments = %s", b)
+	}
+	if got := a.issueByTitle("Alpha"); got.UserCount != 2 {
+		t.Errorf("alpha users = %d", got.UserCount)
+	}
+}
+
+func TestSavedSearches(t *testing.T) {
+	a := newApp(t, false)
+	a.bootstrap("python")
+	dev := a.join("dev@example.com", "member")
+	admin := a.join("admin@example.com", "admin")
+	path := "/api/0/organizations/acme/saved-searches"
+
+	code, b := dev.req("POST", path, map[string]any{"name": "Mine", "query": "assigned:me is:unresolved", "sort": "priority"})
+	if code != 201 {
+		t.Fatalf("personal = %d %s", code, b)
+	}
+	var mine struct{ ID string }
+	json.Unmarshal(b, &mine)
+	if code, _ := dev.req("POST", path, map[string]any{"name": "Team", "query": "level:error", "shared": true}); code != 403 {
+		t.Fatalf("member shared = %d", code)
+	}
+	if code, b := dev.req("POST", path, map[string]any{"name": "Broken", "query": "is:sleeping"}); code != 400 {
+		t.Fatalf("broken query = %d %s", code, b)
+	}
+	if code, _ := dev.req("POST", path, map[string]any{"name": "  ", "query": ""}); code != 400 {
+		t.Fatalf("blank name = %d", code)
+	}
+	if code, _ := dev.req("POST", path, map[string]any{"name": "x", "query": "", "sort": "random"}); code != 400 {
+		t.Fatalf("bad sort = %d", code)
+	}
+	code, b = admin.req("POST", path, map[string]any{"name": "Errors in prod", "query": "level:error environment:production", "shared": true})
+	if code != 201 {
+		t.Fatalf("shared = %d %s", code, b)
+	}
+	var shared struct{ ID string }
+	json.Unmarshal(b, &shared)
+
+	names := func(p *person) string {
+		_, b := p.req("GET", path, nil)
+		var list []struct {
+			Name         string
+			Shared, Mine bool
+		}
+		json.Unmarshal(b, &list)
+		var out []string
+		for _, s := range list {
+			out = append(out, fmt.Sprintf("%s/%v/%v", s.Name, s.Shared, s.Mine))
+		}
+		return strings.Join(out, ",")
+	}
+	if got := names(dev); got != "Mine/false/true,Errors in prod/true/false" {
+		t.Errorf("dev sees %s", got)
+	}
+	// a personal search is invisible, and undeletable, to others
+	if got := names(admin); got != "Errors in prod/true/false" {
+		t.Errorf("admin sees %s", got)
+	}
+	if code, _ := admin.req("DELETE", path+"/"+mine.ID, nil); code != 404 {
+		t.Errorf("admin deleted someone's personal search: %d", code)
+	}
+	if code, _ := dev.req("DELETE", path+"/"+shared.ID, nil); code != 403 {
+		t.Errorf("member deleted a shared search: %d", code)
+	}
+	if code, _ := dev.req("DELETE", path+"/"+mine.ID, nil); code != 204 {
+		t.Errorf("delete own = %d", code)
+	}
+	if code, _ := admin.req("DELETE", path+"/"+shared.ID, nil); code != 204 {
+		t.Errorf("admin delete shared = %d", code)
 	}
 }

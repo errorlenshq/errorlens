@@ -45,6 +45,7 @@ export function IssueDetailPage({ org, id, role, me }: { org: string; id: number
 
       <div className="stats">
         <Stat label="Events" value={formatCount(issue.count)} />
+        <Stat label="Users" value={formatCount(issue.userCount)} />
         <Stat label="Status" value={statusText(issue)} sub={issue.assignee ? `Assigned to ${issue.assignee.name || issue.assignee.email}` : undefined} />
         <Stat label="Priority" value={issue.priority} cap />
         <Stat label="First seen" value={<TimeAgo iso={issue.firstSeen} />} sub={issue.firstRelease} />

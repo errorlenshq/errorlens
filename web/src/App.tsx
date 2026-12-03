@@ -234,7 +234,7 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
   } else if (section === "settings") {
     page = <SettingsPage org={org} tab={rest[1] ?? "members"} project={rest[2]} />;
   } else {
-    page = <IssuesPage org={org.slug} search={pageSearch} canEdit={org.role !== "viewer"} />;
+    page = <IssuesPage org={org.slug} search={pageSearch} canEdit={org.role !== "viewer"} isAdmin={isAdmin} />;
   }
 
   const logout = async () => {

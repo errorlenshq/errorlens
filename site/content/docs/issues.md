@@ -1,6 +1,6 @@
 ---
 title: Issues and grouping
-description: How ErrorLens groups errors into issues, how fingerprints work, and how to assign, prioritize, comment on, resolve and archive issues and track regressions.
+description: How ErrorLens groups errors into issues, how to search them (is:, level:, release:, tags, ranges), save searches, and assign, prioritize, comment on, resolve and archive issues.
 section: Features
 order: 1
 seo_title: Issues and Error Grouping
@@ -16,10 +16,56 @@ Your apps may send thousands of error events, but most of them are the same few 
 
 - switch between **Unresolved**, **Resolved**, **Archived** and **All**
 - filter by project — or open a project's own path, like `/checkout-api/issues`
-- sort by **Last seen**, **First seen** or **Events**
-- search the issue title and location (file and function)
+- filter by environment, such as `production` or `staging`
+- sort by **Last seen**, **First seen**, **Events**, **Users** or **Priority**
+- [search](#search) with filters like `level:error release:2.4.*`, or plain words for the title and location
 
-Each row shows the error type and message, the culprit (the function where it was raised), the project, its priority and assignee, when it was last and first seen, a graph of the last 24 hours and the total number of events.
+Each row shows the error type and message, the culprit (the function where it was raised), the project, its priority and assignee, when it was last and first seen, a graph of the last 24 hours, the total number of events and the number of users affected.
+
+### Users affected
+
+An event's user is identified by the first of `user.id`, `user.email`, `user.username` and `user.ip_address` the SDK sends. ErrorLens keeps only a hash of it for counting, and counts each user once per issue. Events without a user don't add to the count, so set the user in your SDK (`errorlens.set_user({"id": ...})`) to get a meaningful number. Sorting by **Users** puts the issues that hurt the most people first.
+
+## Search
+
+Type plain words to search issue titles and locations, or filters written as `key:value`. Combine as many as you like (up to 20) with spaces; an issue must match all of them.
+
+| Filter | Matches |
+|---|---|
+| `is:unresolved`, `is:resolved`, `is:archived` | status — this replaces the status tabs |
+| `is:regressed` | unresolved issues that came back after being resolved |
+| `is:assigned`, `is:unassigned` | whether anyone is assigned |
+| `assigned:me`, `assigned:ann@example.com`, `assigned:none` | who is assigned |
+| `level:error` | the level: `fatal`, `error`, `warning`, `info`, `debug` |
+| `priority:high` | the priority: `high`, `medium`, `low` |
+| `project:checkout-api` | the project's slug |
+| `environment:production` (or `env:`) | issues seen in that environment |
+| `release:2.4.1` | issues seen in that release |
+| `first_release:2.4.1` | issues that started in that release |
+| `browser:Chrome`, `os:Windows`, any `tag:value` | issues with an event carrying that tag |
+| `has:browser` | issues with an event that has that tag at all |
+| `user.email:ann@example.com`, `user.id:42`, `user.username:`, `user.ip:` | issues that affected that user |
+| `times_seen:>100` (or `events:`) | the event count; use `>`, `<`, `>=`, `<=` or an exact number |
+| `users:>10` | the number of users affected |
+| `age:-24h` | first seen within the last 24 hours (`m`, `h`, `d`, `w`); `age:+7d` means longer ago |
+| `last_seen:-1h` | last seen within the last hour; also `last_seen:>2026-03-01` |
+
+More ways to write a value:
+
+- **Exclude** with `!` in front: `!environment:staging`, `!is:assigned`.
+- **Any of a list** with brackets: `level:[error,fatal]`.
+- **Wildcards** with `*`: `release:2.4.*`, `env:prod*`.
+- **Spaces** inside quotes: `release:"web 1.0"`; quoted words search the title as one phrase: `"payment failed"`.
+
+`user.email:` matches the user ErrorLens identified the event by — the first of id, email, username and IP the SDK sent — so search by `user.id:` when your SDK sends ids.
+
+A mistake in a search, like `is:sleeping` or `times_seen:lots`, shows a message saying what's wrong instead of an empty list. **Search syntax** under the search box lists the filters; click one to try it.
+
+### Saved searches
+
+When a search is worth keeping — *my open issues*, *errors in production since the last release* — click **Save search** next to the box and give it a name. It's saved with the sort order and appears under **Saved searches** for one click next time.
+
+Saved searches are personal: nobody else sees yours. Admins and owners can tick **Share with the organization** to make one available to every member, for example a team's triage view; only admins and owners can delete shared searches.
 
 ### Bulk actions
 

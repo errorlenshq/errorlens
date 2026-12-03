@@ -27,6 +27,7 @@ type Issue struct {
 	FirstSeen    time.Time  `json:"firstSeen"`
 	LastSeen     time.Time  `json:"lastSeen"`
 	TimesSeen    int64      `json:"count"`
+	UserCount    int64      `json:"userCount"` // distinct users affected
 	FirstRelease string     `json:"firstRelease"`
 	LastRelease  string     `json:"lastRelease"`
 	RegressedAt  *time.Time `json:"regressedAt"`
@@ -50,12 +51,14 @@ type archiveState struct {
 const issueColumns = `i.id, p.slug, i.title, i.culprit, i.level, i.platform, i.status,
 	LEAST(i.first_seen, q.first_seen), GREATEST(i.last_seen, q.last_seen), i.times_seen + COALESCE(q.n, 0),
 	i.first_release, i.last_release, i.regressed_at, i.priority, i.assignee_id, COALESCE(au.name, ''), COALESCE(au.email, ''),
-	i.resolved_in_release, i.ignore_until, i.ignore_until_times_seen, i.ignore_until_escalating`
+	i.resolved_in_release, i.ignore_until, i.ignore_until_times_seen, i.ignore_until_escalating,
+	i.user_count + COALESCE(q.users, 0)`
 
 const issueFrom = `issues i JOIN projects p ON p.id = i.project_id LEFT JOIN (` + pendingCounts + `) q ON q.issue_id = i.id
 	LEFT JOIN users au ON au.id = i.assignee_id`
 
-const pendingCounts = `SELECT issue_id, count(*) AS n, min(seen_at) AS first_seen, max(seen_at) AS last_seen
+const pendingCounts = `SELECT issue_id, count(*) AS n, count(*) FILTER (WHERE new_user) AS users,
+	min(seen_at) AS first_seen, max(seen_at) AS last_seen
 	FROM issue_pending GROUP BY issue_id`
 
 func scanIssue(row pgx.Row, is *Issue) error {
@@ -64,7 +67,8 @@ func scanIssue(row pgx.Row, is *Issue) error {
 	var a archiveState
 	err := row.Scan(&is.ID, &is.ProjectSlug, &is.Title, &is.Culprit, &is.Level, &is.Platform, &is.Status,
 		&is.FirstSeen, &is.LastSeen, &is.TimesSeen, &is.FirstRelease, &is.LastRelease, &is.RegressedAt,
-		&is.Priority, &assignee, &name, &email, &is.ResolvedInRelease, &a.Until, &a.UntilTimesSeen, &a.UntilEscalating)
+		&is.Priority, &assignee, &name, &email, &is.ResolvedInRelease, &a.Until, &a.UntilTimesSeen, &a.UntilEscalating,
+		&is.UserCount)
 	if assignee != nil {
 		is.Assignee = &activityUser{ID: *assignee, Name: name, Email: email}
 	}
@@ -74,29 +78,41 @@ func scanIssue(row pgx.Row, is *Issue) error {
 	return err
 }
 
-// listIssues: ?status=unresolved|resolved|ignored|all &project=slug &query=text
-// &sort=last_seen|first_seen|count &limit=50 &offset=0
+// listIssues: ?status=unresolved|resolved|ignored|all &project=slug &environment=name &query=search
+// (see search.go) &sort=last_seen|first_seen|count|users|priority &limit=50 &offset=0
 func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	where := []string{"true"}
 	args := []any{}
 	arg := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
 
-	switch st := q.Get("status"); st {
-	case "", "unresolved":
-		where = append(where, "i.status = 'unresolved'")
-	case "resolved", "ignored":
-		where = append(where, "i.status = "+arg(st))
-	case "all":
-		where = append(where, "i.status <> 'merged'")
-	default:
-		writeError(w, http.StatusBadRequest, "invalid status")
+	search, err := parseIssueSearch(q.Get("query"), userFrom(r.Context()).ID, time.Now(), arg)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	// merged issues only route their old fingerprint; they are never listed
+	where = append(where, "i.status <> 'merged'")
+	if !search.hasStatus {
+		switch st := q.Get("status"); st {
+		case "", "unresolved":
+			where = append(where, "i.status = 'unresolved'")
+		case "resolved", "ignored":
+			where = append(where, "i.status = "+arg(st))
+		case "all":
+		default:
+			writeError(w, http.StatusBadRequest, "invalid status")
+			return
+		}
 	}
 	if p := q.Get("project"); p != "" {
 		where = append(where, "p.slug = "+arg(p))
 	}
-	if text := searchText(q.Get("query")); text != "" {
+	if env := q.Get("environment"); env != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM issue_environments ie WHERE ie.issue_id = i.id AND ie.environment = "+arg(env)+")")
+	}
+	where = append(where, search.conds...)
+	if text := searchText(search.text); text != "" {
 		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(text) + "%"
 		a := arg(like)
 		// issue_search_ids uses the trigram index (see migration 0009).
@@ -109,6 +125,10 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 		order = "i.first_seen DESC"
 	case "count":
 		order = "i.times_seen DESC"
+	case "users":
+		order = "i.user_count DESC"
+	case "priority":
+		order = "array_position(ARRAY['high','medium','low'], i.priority), i.last_seen DESC"
 	default:
 		writeError(w, http.StatusBadRequest, "invalid sort")
 		return
@@ -127,7 +147,7 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 
 	issues := []Issue{}
 	var total int64
-	err := s.db.InScope(r.Context(), scope(r), func(tx pgx.Tx) error {
+	err = s.db.InScope(r.Context(), scope(r), func(tx pgx.Tx) error {
 		cond := strings.Join(where, " AND ")
 		// Counting stops at maxIssueTotal: exact totals over huge lists cost a
 		// full scan and nobody pages that far.

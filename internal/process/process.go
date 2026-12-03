@@ -27,8 +27,8 @@ const processSQL = `
 		LIMIT 1
 	), ins AS (
 		INSERT INTO issues (org_id, project_id, hash, title, culprit, level, platform,
-		                    first_seen, last_seen, first_release, last_release, priority)
-		SELECT $1, $2, $5, $6, $7, $8, $9, $10, $10, $11, $11, $17
+		                    first_seen, last_seen, first_release, last_release, priority, user_count)
+		SELECT $1, $2, $5, $6, $7, $8, $9, $10, $10, $11, $11, $17, (COALESCE($18::text, '') <> '')::int
 		WHERE NOT EXISTS (SELECT 1 FROM dup)
 		ON CONFLICT (project_id, hash) DO NOTHING
 		RETURNING id, true AS inserted, false AS regressed
@@ -46,7 +46,9 @@ const processSQL = `
 			title        = $6,
 			culprit      = $7,
 			level        = $8,
-			last_release = CASE WHEN $11 <> '' THEN $11 ELSE last_release END
+			last_release = CASE WHEN $11 <> '' THEN $11 ELSE last_release END,
+			user_count   = user_count + (COALESCE($18::text, '') <> '' AND NOT EXISTS (
+				SELECT 1 FROM issue_users u WHERE u.issue_id = issues.id AND u.user_key = $18::text))::int
 		WHERE id = (SELECT id FROM tgt) AND status = 'resolved'
 		  AND NOT EXISTS (SELECT 1 FROM dup) AND NOT EXISTS (SELECT 1 FROM ins)
 		  -- resolved "in the next release": only an event from a newer release reopens it
@@ -80,9 +82,23 @@ const processSQL = `
 		INSERT INTO issue_counts (org_id, project_id, issue_id, bucket, count)
 		SELECT $1, $2, up.id, date_trunc('hour', $4::timestamptz), 1 FROM up
 		ON CONFLICT (issue_id, bucket) DO UPDATE SET count = issue_counts.count + 1
+	), ienv AS (
+		INSERT INTO issue_environments (org_id, issue_id, environment)
+		SELECT $1, up.id, $12 FROM up WHERE $12 <> ''
+		ON CONFLICT DO NOTHING
+	), irel AS (
+		INSERT INTO issue_releases (org_id, issue_id, release)
+		SELECT $1, up.id, $11 FROM up WHERE $11 <> ''
+		ON CONFLICT DO NOTHING
+	), iusr AS (
+		-- returns a row only when this user is new to the issue
+		INSERT INTO issue_users (org_id, issue_id, user_key)
+		SELECT $1, up.id, $18 FROM up WHERE COALESCE($18::text, '') <> ''
+		ON CONFLICT DO NOTHING
+		RETURNING issue_id
 	), pend AS (
-		INSERT INTO issue_pending (issue_id, org_id, seen_at, title, culprit, level, release)
-		SELECT up.id, $1, $10, $6, $7, $8, $11 FROM up WHERE NOT up.inserted AND NOT up.regressed
+		INSERT INTO issue_pending (issue_id, org_id, seen_at, title, culprit, level, release, new_user)
+		SELECT up.id, $1, $10, $6, $7, $8, $11, EXISTS (SELECT 1 FROM iusr) FROM up WHERE NOT up.inserted AND NOT up.regressed
 	)
 	SELECT id, inserted, regressed, false FROM up
 	UNION ALL
@@ -148,7 +164,8 @@ func FlushPending(ctx context.Context, d *db.DB) (int64, error) {
 		rows, err := tx.Query(ctx, `
 			WITH f AS (DELETE FROM issue_pending RETURNING *),
 			agg AS (
-				SELECT issue_id, count(*) AS n, min(seen_at) AS first_seen, max(seen_at) AS last_seen
+				SELECT issue_id, count(*) AS n, count(*) FILTER (WHERE new_user) AS users,
+					min(seen_at) AS first_seen, max(seen_at) AS last_seen
 				FROM f GROUP BY issue_id
 			), latest AS (
 				SELECT DISTINCT ON (issue_id) issue_id, title, culprit, level FROM f ORDER BY issue_id, seen_at DESC
@@ -157,6 +174,7 @@ func FlushPending(ctx context.Context, d *db.DB) (int64, error) {
 			)
 			UPDATE issues i SET
 				times_seen   = i.times_seen + agg.n,
+				user_count   = i.user_count + agg.users,
 				first_seen   = LEAST(i.first_seen, agg.first_seen),
 				last_seen    = GREATEST(i.last_seen, agg.last_seen),
 				title        = latest.title,

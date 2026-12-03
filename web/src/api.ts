@@ -29,6 +29,7 @@ export type Issue = {
   firstSeen: string;
   lastSeen: string;
   count: number;
+  userCount: number;
   firstRelease: string;
   lastRelease: string;
   regressedAt: string | null;
@@ -38,6 +39,7 @@ export type Issue = {
   resolvedInRelease: string | null;
   archive: ArchiveState | null;
 };
+export type SavedSearch = { id: string; name: string; query: string; sort: string; shared: boolean; mine: boolean; createdAt: string };
 export type TagSummary = { key: string; total: number; values: { value: string; count: number }[] };
 
 export type EventSummary = {
@@ -215,7 +217,7 @@ export const api = {
   createProject: (org: string, name: string, platform: string) =>
     forgetProjects(org, request<Project>("POST", `/organizations/${org}/projects`, { name, platform })),
 
-  issues: (org: string, p: { status?: string; project?: string; query?: string; sort?: string; offset?: number }) =>
+  issues: (org: string, p: { status?: string; project?: string; environment?: string; query?: string; sort?: string; offset?: number }) =>
     request<{ issues: Issue[]; total: number; totalCapped?: boolean }>("GET", `/organizations/${org}/issues${qs(p)}`),
   issue: (org: string, id: number) =>
     request<{ issue: Issue; tags: TagSummary[] }>("GET", `/organizations/${org}/issues/${id}`),
@@ -224,6 +226,11 @@ export const api = {
   updateIssue: (org: string, id: number, change: IssueChange) => request<Issue>("PUT", `/organizations/${org}/issues/${id}`, change),
   bulkUpdateIssues: (org: string, ids: number[], change: IssueChange) =>
     request<{ updated: number }>("PUT", `/organizations/${org}/issues`, { ids, ...change }),
+  environments: (org: string) => request<string[]>("GET", `/organizations/${org}/environments`),
+  savedSearches: (org: string) => request<SavedSearch[]>("GET", `/organizations/${org}/saved-searches`),
+  saveSearch: (org: string, s: { name: string; query: string; sort: string; shared: boolean }) =>
+    request<SavedSearch>("POST", `/organizations/${org}/saved-searches`, s),
+  deleteSavedSearch: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/saved-searches/${id}`),
   issueActivity: (org: string, id: number) => request<ActivityEntry[]>("GET", `/organizations/${org}/issues/${id}/activity`),
   addComment: (org: string, id: number, text: string) => request<{ id: number }>("POST", `/organizations/${org}/issues/${id}/comments`, { text }),
   editComment: (org: string, id: number, cid: number, text: string) =>
