@@ -225,3 +225,53 @@ func (s *Server) unmergeIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": req.Issue, "events": moved})
 }
+
+type similarIssue struct {
+	ID        int64     `json:"id"`
+	Title     string    `json:"title"`
+	Culprit   string    `json:"culprit"`
+	Status    string    `json:"status"`
+	TimesSeen int64     `json:"count"`
+	LastSeen  time.Time `json:"lastSeen"`
+	Reasons   []string  `json:"reasons"` // "stack", "location", "type"
+}
+
+// listSimilarIssues: GET /issues/{id}/similar, other issues of the project that went through the same code
+// (stack shape), were raised in the same place (culprit) or have the same error type, best matches first.
+// Candidates to merge.
+func (s *Server) listSimilarIssues(w http.ResponseWriter, r *http.Request) {
+	id, ok := issueID(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	out := []similarIssue{}
+	err := s.db.InScope(ctx, scope(r), func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			WITH me AS (
+				SELECT id, project_id, stack_shape, culprit, split_part(title, ':', 1) AS type FROM issues WHERE id = $1
+			), cand AS (
+				SELECT i.id, i.title, i.culprit, i.status, i.times_seen, i.last_seen,
+					(me.stack_shape <> '' AND i.stack_shape = me.stack_shape) AS stack,
+					(me.culprit <> '' AND i.culprit = me.culprit) AS location,
+					(me.type <> '' AND strpos(i.title, ':') > 0 AND split_part(i.title, ':', 1) = me.type) AS type
+				FROM me JOIN LATERAL (
+					-- the project's most recent issues: bounded work on projects with very many issues
+					SELECT * FROM issues i WHERE i.project_id = me.project_id AND i.id <> me.id AND i.status <> 'merged'
+					ORDER BY i.last_seen DESC LIMIT 5000
+				) i ON true
+			)
+			SELECT id, title, culprit, status, times_seen, last_seen,
+				array_remove(ARRAY[CASE WHEN stack THEN 'stack' END, CASE WHEN location THEN 'location' END,
+				                   CASE WHEN type THEN 'type' END], NULL)
+			FROM cand WHERE stack OR location OR type
+			ORDER BY stack::int * 4 + location::int * 2 + type::int DESC, last_seen DESC
+			LIMIT 10`, id)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, pgx.RowToStructByPos[similarIssue])
+		return err
+	})
+	s.finish(w, r, err, out)
+}

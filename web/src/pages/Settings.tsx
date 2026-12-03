@@ -1,6 +1,6 @@
 import { usePaged } from "../paged";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api, InboundFilters, ProjectKey, RateLimit, AuditEntry, Invitation, Member, Organization, Project, ProjectSettings } from "../api";
+import { api, InboundFilters, ProjectKey, RateLimit, AuditEntry, Invitation, Member, Organization, Project, ProjectRules, ProjectSettings } from "../api";
 import { linkProps, navigate, base } from "../router";
 import { TimeAgo } from "../ui";
 import { TokensSection } from "./Tokens";
@@ -146,6 +146,8 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
           {error && <span className="error">{error}</span>}
         </div>
       </form>
+
+      <IssueRules org={org} slug={slug} />
 
       <section className="card">
         <h2>Client keys (DSN)</h2>
@@ -364,5 +366,58 @@ function SecuritySection({ org }: { org: string }) {
       {saved && <p className="success">{saved}</p>}
       {error && <p className="error">{error}</p>}
     </section>
+  );
+}
+
+const OWNERSHIP_EXAMPLE = `# matcher(s), then owners; the last matching line wins
+path:src/billing/*        ann@example.com
+url:*/checkout/*          bob@example.com
+tags.service:search       ann@example.com`;
+
+const GROUPING_EXAMPLE = `# matcher(s) -> fingerprint; the first matching line wins
+type:TimeoutError                  -> timeouts
+message:"*connection reset*"       -> network-errors
+path:vendor/*                      -> {{ default }}, vendor`;
+
+/** IssueRules edits a project's ownership (auto-assign) and grouping rules. */
+function IssueRules({ org, slug }: { org: string; slug: string }) {
+  const [rules, setRules] = useState<ProjectRules | null>(null);
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => { api.projectRules(org, slug).then(setRules).catch((e) => setError(e.message)); }, [org, slug]);
+  if (!rules) return error ? <p className="error">{error}</p> : null;
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setMsg(""); setError("");
+    try { setRules(await api.saveProjectRules(org, slug, rules)); setMsg("Saved. New events use the rules within 30 seconds."); }
+    catch (err) { setError((err as Error).message); }
+  };
+  return (
+    <form className="card form" onSubmit={save}>
+      <h2>Ownership rules</h2>
+      <p className="muted small">
+        Assign new issues automatically. Each line is one or more matchers and the owners&apos; emails; the last line that
+        matches wins, and its first owner who is a member gets the issue. Matchers: <code>path:</code>, <code>url:</code>,{" "}
+        <code>module:</code>, <code>function:</code>, <code>type:</code>, <code>value:</code>, <code>message:</code>,{" "}
+        <code>level:</code>, <code>environment:</code>, <code>release:</code> and <code>tags.name:</code>; <code>*</code> matches anything.
+      </p>
+      <textarea className="mono rules-input" rows={6} spellCheck={false} aria-label="Ownership rules" placeholder={OWNERSHIP_EXAMPLE}
+        value={rules.ownership} onChange={(e) => setRules({ ...rules, ownership: e.target.value })} />
+
+      <h2>Grouping rules</h2>
+      <p className="muted small">
+        Decide which errors become one issue. Each line is matchers, <code>-&gt;</code>, and a fingerprint: events of the
+        first matching line are grouped by it. <code>{"{{ default }}"}</code> stands for the normal grouping. A fingerprint
+        the SDK sets itself takes precedence. Applies to new events; existing issues stay as they are.
+      </p>
+      <textarea className="mono rules-input" rows={6} spellCheck={false} aria-label="Grouping rules" placeholder={GROUPING_EXAMPLE}
+        value={rules.grouping} onChange={(e) => setRules({ ...rules, grouping: e.target.value })} />
+      <div className="row">
+        <button>Save rules</button>
+        {msg && <span className="ok-text">{msg}</span>}
+        {error && <span className="error">{error}</span>}
+      </div>
+    </form>
   );
 }

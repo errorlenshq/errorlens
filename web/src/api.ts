@@ -39,6 +39,8 @@ export type Issue = {
   resolvedInRelease: string | null;
   archive: ArchiveState | null;
 };
+export type ProjectRules = { ownership: string; grouping: string };
+export type SimilarIssue = { id: number; title: string; culprit: string; status: string; count: number; lastSeen: string; reasons: ("stack" | "location" | "type")[] };
 export type MergedIssue = { id: number; title: string; culprit: string; count: number; lastSeen: string };
 export type SavedSearch = { id: string; name: string; query: string; sort: string; shared: boolean; mine: boolean; createdAt: string };
 export type TagSummary = { key: string; total: number; values: { value: string; count: number }[] };
@@ -228,6 +230,7 @@ export const api = {
   bulkUpdateIssues: (org: string, ids: number[], change: IssueChange) =>
     request<{ updated: number }>("PUT", `/organizations/${org}/issues`, { ids, ...change }),
   mergeIssues: (org: string, ids: number[]) => request<{ id: number; merged: number }>("POST", `/organizations/${org}/issues/merge`, { ids }),
+  similarIssues: (org: string, id: number) => request<SimilarIssue[]>("GET", `/organizations/${org}/issues/${id}/similar`),
   mergedIssues: (org: string, id: number) => request<MergedIssue[]>("GET", `/organizations/${org}/issues/${id}/merged`),
   unmergeIssue: (org: string, id: number, issue: number) =>
     request<{ id: number; events: number }>("POST", `/organizations/${org}/issues/${id}/unmerge`, { issue }),
@@ -246,6 +249,8 @@ export const api = {
   event: (org: string, issueId: number, eventId: string) =>
     request<EventDetail>("GET", `/organizations/${org}/issues/${issueId}/events/${eventId}`),
 
+  projectRules: (org: string, p: string) => request<ProjectRules>("GET", `/organizations/${org}/projects/${p}/rules`),
+  saveProjectRules: (org: string, p: string, r: ProjectRules) => request<ProjectRules>("PUT", `/organizations/${org}/projects/${p}/rules`, r),
   projectSettings: (org: string, p: string) => request<ProjectSettings>("GET", `/organizations/${org}/projects/${p}/`),
   saveProjectSettings: (org: string, p: string, b: Omit<ProjectSettings, "id" | "slug" | "keys">) =>
     forgetProjects(org, request<{ ok: boolean }>("PUT", `/organizations/${org}/projects/${p}/`, b)),

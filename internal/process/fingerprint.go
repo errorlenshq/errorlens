@@ -57,6 +57,20 @@ func defaultComponents(ev *Event) []string {
 	return []string{"title:" + ev.Title}
 }
 
+// StackShape hashes the in-app frames of every exception, without types or messages: issues with the same
+// shape went through the same code. Empty when the event has no stack trace.
+func StackShape(ev *Event) string {
+	var frames []string
+	for _, ex := range ev.Exceptions {
+		frames = append(frames, frameComponents(ex.Frames)...)
+	}
+	if len(frames) == 0 {
+		return ""
+	}
+	h := sha256.Sum256([]byte(strings.Join(frames, "\n")))
+	return hex.EncodeToString(h[:12])
+}
+
 // frameComponents uses in-app frames when the SDK marked any, else all frames.
 func frameComponents(frames []Frame) []string {
 	hasInApp := false

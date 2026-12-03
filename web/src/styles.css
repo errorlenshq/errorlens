@@ -417,5 +417,7 @@ button.small { font-size: 0.8rem; padding: 5px 12px; }
 @media (max-width: 640px) { .search-help dl { grid-template-columns: 1fr; } .search-help .help-row { grid-template-columns: 1fr; gap: 0; } }
 .col-users { color: var(--muted); font-weight: 500; }
 
-.merged-issues ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
-.merged-issues .merged-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.similar-issues ul, .merged-issues ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.merged-title { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.rules-input { width: 100%; box-sizing: border-box; font-size: 0.85rem; }

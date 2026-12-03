@@ -172,6 +172,7 @@ func (s *Server) Handler() http.Handler {
 				r.With(member).Put("/issues", s.bulkUpdateIssues)
 				r.With(member).Post("/issues/merge", s.mergeIssues)
 				r.Get("/issues/{issueID}/merged", s.listMergedIssues)
+				r.Get("/issues/{issueID}/similar", s.listSimilarIssues)
 				r.With(member).Post("/issues/{issueID}/unmerge", s.unmergeIssue)
 				r.With(member).Put("/issues/{issueID}", s.updateIssue)
 				r.Get("/issues/{issueID}/activity", s.listIssueActivity)
@@ -193,6 +194,8 @@ func (s *Server) Handler() http.Handler {
 					r.Delete("/", s.deleteProject)
 					r.Post("/keys", s.createKey)
 					r.Put("/keys/{keyID}", s.updateKey)
+					r.Get("/rules", s.getProjectRules)
+					r.Put("/rules", s.updateProjectRules)
 				})
 
 				r.With(admin).Get("/alerts/channels", s.listChannels)

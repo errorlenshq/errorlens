@@ -639,3 +639,131 @@ func TestMergeAndUnmerge(t *testing.T) {
 		t.Fatalf("facets after unmerge: %s", s)
 	}
 }
+
+func TestOwnershipAndGroupingRules(t *testing.T) {
+	a := newApp(t, false)
+	key, seq := a.bootstrap("python")
+	ann := a.join("ann@example.com", "member")
+	_ = ann
+	path := "/api/0/organizations/acme/projects/web/rules"
+	put := func(own, group string) (int, string) {
+		code, b := a.req("PUT", path, map[string]string{"ownership": own, "grouping": group}, nil)
+		var e struct{ Error string }
+		json.Unmarshal(b, &e)
+		return code, e.Error
+	}
+	// validation: bad syntax with its line, owners who aren't members, members can't change rules
+	if code, msg := put("path:src/* ann@example.com\n colour:red ann@example.com", ""); code != 400 || !strings.Contains(msg, "line 2") {
+		t.Fatalf("bad rule = %d %s", code, msg)
+	}
+	if code, msg := put("path:src/* stranger@example.com", ""); code != 400 || !strings.Contains(msg, "stranger@example.com") {
+		t.Fatalf("non-member owner = %d %s", code, msg)
+	}
+	if code, msg := put("", "type:KeyError"); code != 400 || !strings.Contains(msg, "grouping rules, line 1") {
+		t.Fatalf("bad grouping = %d %s", code, msg)
+	}
+	if code, _ := ann.req("PUT", path, map[string]string{"ownership": "", "grouping": ""}); code != 403 {
+		t.Fatalf("member changed rules: %d", code)
+	}
+	if code, msg := put(
+		"path:app/* o@example.com\npath:app/billing/* Ann@example.com o@example.com\ntags.service:search o@example.com",
+		"type:TimeoutError -> timeouts\nmessage:\"*connection reset*\" -> network"); code != 200 {
+		t.Fatalf("save = %d %s", code, msg)
+	}
+	_, b := a.req("GET", path, nil, nil)
+	if !strings.Contains(string(b), "timeouts") {
+		t.Fatalf("get = %s", b)
+	}
+
+	frame := func(file string) string {
+		return `"stacktrace":{"frames":[{"filename":"` + file + `","function":"run","in_app":true}]}`
+	}
+	a.sendEvent(key, seq, `{"exception":{"values":[{"type":"CardError","value":"declined",`+frame("app/billing/charge.py")+`}]}}`)
+	a.sendEvent(key, seq, `{"exception":{"values":[{"type":"KeyError","value":"x",`+frame("app/views.py")+`}]}}`)
+	a.sendEvent(key, seq, `{"exception":{"values":[{"type":"ValueError","value":"y",`+frame("lib/other.py")+`}]}}`)
+	card, keyErr, valErr := a.issueByTitle("CardError"), a.issueByTitle("KeyError"), a.issueByTitle("ValueError")
+	if card.Assignee == nil || card.Assignee.Email != "ann@example.com" {
+		t.Errorf("billing issue assignee = %+v", card.Assignee)
+	}
+	if keyErr.Assignee == nil || keyErr.Assignee.Email != "o@example.com" {
+		t.Errorf("app issue assignee = %+v", keyErr.Assignee)
+	}
+	if valErr.Assignee != nil {
+		t.Errorf("unowned issue assigned to %+v", valErr.Assignee)
+	}
+	if act := a.activity(card.ID); len(act) != 1 || act[0] != "assigned" {
+		t.Errorf("activity = %v", act)
+	}
+
+	// grouping: different timeouts become one issue; so do messages matching a pattern
+	a.sendEvent(key, seq, `{"exception":{"values":[{"type":"TimeoutError","value":"db",`+frame("app/db.py")+`}]}}`)
+	a.sendEvent(key, seq, `{"exception":{"values":[{"type":"TimeoutError","value":"cache",`+frame("app/cache.py")+`}]}}`)
+	a.sendEvent(key, seq, `{"message":"Connection reset by peer 10.0.0.1"}`)
+	a.sendEvent(key, seq, `{"message":"upstream: connection reset"}`)
+	if got := a.issueByTitle("TimeoutError"); got.Count != 2 {
+		t.Errorf("timeouts grouped: %d", got.Count)
+	}
+	if got := a.issueByTitle("onnection reset"); got.Count != 2 {
+		t.Errorf("network grouped: %d", got.Count)
+	}
+	// the SDK's own fingerprint wins over the rules
+	a.sendEvent(key, seq, `{"fingerprint":["mine"],"exception":{"values":[{"type":"TimeoutError","value":"sdk",`+frame("app/x.py")+`}]}}`)
+	if got := a.issueByTitle("TimeoutError: cache"); got.Count != 2 {
+		t.Errorf("sdk fingerprint was overridden: %d", got.Count)
+	}
+	if got := a.issueByTitle("TimeoutError: sdk"); got.Count != 1 {
+		t.Errorf("sdk issue: %d", got.Count)
+	}
+}
+
+func TestSimilarIssues(t *testing.T) {
+	a := newApp(t, false)
+	key, seq := a.bootstrap("python")
+	exc := func(typ, file, fn string) string {
+		return `{"exception":{"values":[{"type":"` + typ + `","value":"v","stacktrace":{"frames":[{"filename":"` + file +
+			`","function":"` + fn + `","in_app":true}]}}]}}`
+	}
+	a.sendEvent(key, seq, exc("KeyError", "app/cart.py", "total"))
+	a.sendEvent(key, seq, exc("ValueError", "app/cart.py", "total")) // same code, other type
+	a.sendEvent(key, seq, exc("KeyError", "app/user.py", "load"))    // same type, other code
+	a.sendEvent(key, seq, exc("OSError", "app/disk.py", "write"))    // unrelated
+	a.sendEvent(key, seq, `{"message":"no stack here"}`)
+	a.drain()
+	cart := a.issueByID(t, "app/cart.py")
+	_, b := a.req("GET", fmt.Sprintf("/api/0/organizations/acme/issues/%d/similar", cart), nil, nil)
+	var list []struct {
+		Title   string
+		Culprit string
+		Reasons []string
+	}
+	json.Unmarshal(b, &list)
+	var got []string
+	for _, s := range list {
+		got = append(got, strings.SplitN(s.Title, ":", 2)[0]+"="+strings.Join(s.Reasons, "+"))
+	}
+	if want := "ValueError=stack+location,KeyError=type"; strings.Join(got, ",") != want {
+		t.Fatalf("similar = %s (want %s) %s", strings.Join(got, ","), want, b)
+	}
+	if code, _ := a.req("GET", "/api/0/organizations/acme/issues/999999/similar", nil, nil); code != 200 {
+		t.Fatalf("unknown issue = %d", code)
+	}
+}
+
+// issueByID returns the id of the KeyError issue raised in file.
+func (a *app) issueByID(t *testing.T, file string) int64 {
+	_, b := a.req("GET", "/api/0/organizations/acme/issues?limit=100&query="+url.QueryEscape("KeyError"), nil, nil)
+	var resp struct {
+		Issues []struct {
+			ID      int64
+			Culprit string
+		}
+	}
+	json.Unmarshal(b, &resp)
+	for _, is := range resp.Issues {
+		if strings.Contains(is.Culprit, strings.TrimSuffix(strings.TrimPrefix(file, "app/"), ".py")) {
+			return is.ID
+		}
+	}
+	t.Fatalf("no KeyError in %s: %s", file, b)
+	return 0
+}

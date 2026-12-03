@@ -420,17 +420,17 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [ ] External penetration test and a public security.txt / disclosure policy (needs the owner).
 
 ### 16.2 Issue workflow
-- [ ] Assignees (users, teams) and "assigned to me"; ownership rules (path/URL/tag → owner, auto-assign).
+- [x] Assignees and "assigned to me"; ownership rules (path/URL/tag → owner, auto-assign). (Team assignees come with teams in 16.6.)
 - [x] Comments and an activity timeline per issue (status changes, assignments, regressions, releases).
 - [x] Priority (high/medium/low, set automatically from level and handled/unhandled, editable).
 - [x] Archive with conditions: until escalating, for N events, for a duration, forever; escalation detection.
 - [x] Resolve in next release; regression detection against the resolving release. ("In a commit" waits for 16.3 commit tracking.)
 - [x] Merge and unmerge issues.
-- [ ] Per-project grouping rules (fingerprint and stack-trace rules).
+- [x] Per-project grouping rules (fingerprint rules: matchers -> fingerprint, with {{ default }}).
 - [x] Search language (`is:`, `level:`, `release:`, `environment:`, `user.email:`, `tag:value`, `!`, ranges),
   saved views, environment filter, bulk actions.
 - [x] Per-issue tag distribution (top values with share), users affected, first/last release, sparklines.
-- [ ] Similar issues (by stack-trace shape).
+- [x] Similar issues (by stack-trace shape, location and error type), with merge from the list.
 
 ### 16.3 More data to trace errors
 - [ ] User feedback: API, browser widget, crash-report form; linked to the error and the trace.

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, EventDetail, Issue, Payload, TagSummary } from "../api";
-import { Activity, IssueControls, MergedIssues, statusText } from "./IssueWorkflow";
+import { Activity, IssueControls, MergedIssues, SimilarIssues, statusText } from "./IssueWorkflow";
 import { linkProps, base } from "../router";
 import { Bars, formatCount, Level, TimeAgo } from "../ui";
 
@@ -108,6 +108,7 @@ export function IssueDetailPage({ org, id, role, me }: { org: string; id: number
               </div>
             ))}
           </section>
+          <SimilarIssues org={org} issueId={issue.id} canEdit={canEdit} refreshKey={changes} />
           <MergedIssues org={org} issueId={issue.id} canEdit={canEdit} refreshKey={changes}
             onUnmerged={() => { api.issue(org, id).then((d) => { setIssue(d.issue); setTags(d.tags); }); setChanges((n) => n + 1); }} />
         </aside>

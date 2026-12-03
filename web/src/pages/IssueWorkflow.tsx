@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { ActivityEntry, api, Issue, IssueChange, Member, MergedIssue, Priority } from "../api";
+import { ActivityEntry, api, Issue, IssueChange, Member, MergedIssue, Priority, SimilarIssue } from "../api";
+import { base, linkProps, navigate } from "../router";
 import { TimeAgo } from "../ui";
 
 export const PRIORITIES: Priority[] = ["high", "medium", "low"];
@@ -95,7 +96,8 @@ function describe(e: ActivityEntry, members: Map<string, string>): string {
       return `archived it${span}${span ? ", or" : ""} until ${until.join(" or ")}`;
     }
     case "assigned":
-      return d.assignee ? `assigned it to ${members.get(String(d.assignee)) ?? "a former member"}` : "unassigned it";
+      if (!d.assignee) return "unassigned it";
+      return `assigned it to ${members.get(String(d.assignee)) ?? "a former member"}${d.rule ? ` (ownership rule, line ${d.rule})` : ""}`;
     case "priority":
       return `changed priority from ${d.from} to ${d.to}`;
     case "regression":
@@ -203,6 +205,44 @@ export function MergedIssues({ org, issueId, canEdit, refreshKey, onUnmerged }: 
             <div className="muted small">
               <span className="mono">{m.culprit || "—"}</span> · {m.count.toLocaleString()} {m.count === 1 ? "event" : "events"} when merged
               {canEdit && <> · <button className="link-btn small" onClick={() => unmerge(m)}>Unmerge</button></>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {error && <p className="error small">{error}</p>}
+    </section>
+  );
+}
+
+const REASONS: Record<SimilarIssue["reasons"][number], string> = { stack: "same stack", location: "same location", type: "same error type" };
+
+/** SimilarIssues: issues that look like this one, which can be merged into it. */
+export function SimilarIssues({ org, issueId, canEdit, refreshKey }: { org: string; issueId: number; canEdit: boolean; refreshKey: unknown }) {
+  const [list, setList] = useState<SimilarIssue[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => { api.similarIssues(org, issueId).then(setList).catch(() => setList([])); }, [org, issueId, refreshKey]);
+  if (list.length === 0) return null;
+
+  const merge = async (s: SimilarIssue) => {
+    if (!confirm(`Merge "${s.title}" with this issue? Their events and comments go to the one with more events; you can unmerge later.`)) return;
+    setError("");
+    try {
+      const r = await api.mergeIssues(org, [issueId, s.id]);
+      if (r.id !== issueId) navigate(`${base(org)}/issues/${r.id}`);
+      else setList((l) => l.filter((x) => x.id !== s.id));
+    } catch (e) { setError((e as Error).message); }
+  };
+  return (
+    <section className="card similar-issues">
+      <h2>Similar issues</h2>
+      <ul>
+        {list.map((s) => (
+          <li key={s.id}>
+            <a className="merged-title link" title={s.title} {...linkProps(`${base(org)}/issues/${s.id}`)}>{s.title}</a>
+            <div className="muted small">
+              {s.reasons.map((r) => REASONS[r]).join(", ")} · {s.count.toLocaleString()} {s.count === 1 ? "event" : "events"}
+              {s.status !== "unresolved" && <> · {s.status === "ignored" ? "archived" : s.status}</>}
+              {canEdit && <> · <button className="link-btn small" onClick={() => merge(s)}>Merge</button></>}
             </div>
           </li>
         ))}

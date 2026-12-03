@@ -80,6 +80,8 @@ When an event arrives, ErrorLens computes a *fingerprint* from it. Events with t
 3. **The exception type and message**, when there is no stack trace.
 4. **The message** alone, for messages captured with `capture_message`.
 
+To change how a project groups errors without touching the SDK, use [grouping rules](/docs/ownership-and-grouping-rules/#grouping-rules).
+
 Variable parts of messages are normalized first, so `Order 4471 not found` and `Order 9812 not found` are one issue. Numbers, UUIDs, email addresses, IP addresses, timestamps and long hex strings are all replaced. Generated names — build hashes in file names like `app.3f9a8b7c.js`, memory addresses and anonymous-function numbers — are normalized in stack frames too.
 
 ### Custom fingerprints
@@ -107,7 +109,7 @@ Merging works within one project. Members, admins and owners can merge; the acti
 
 To undo it, open the issue and use **Unmerge** next to the issue in **Merged issues**. That issue comes back on its own, with the events that carry its fingerprint and the new events that arrive for it afterwards. Comments made after the merge stay on the issue they were written on. Events stored before ErrorLens recorded fingerprints per event (older than this feature) stay in the merged issue.
 
-To always group certain errors together instead, set a [custom fingerprint](#custom-fingerprints) in the SDK.
+An issue's page also lists [similar issues](/docs/ownership-and-grouping-rules/#similar-issues) — ones raised through the same code or in the same place — with a **Merge** button next to each. To always group certain errors together, use [grouping rules](/docs/ownership-and-grouping-rules/#grouping-rules) or a [custom fingerprint](#custom-fingerprints) in the SDK.
 
 ## Triage
 
@@ -115,7 +117,7 @@ Open an issue and use the controls at the top right. Members, admins and owners 
 
 ### Assignee
 
-Pick a member of the organization to make them responsible for the issue. Assigned issues show the person's name in the list. Only current members can be assigned; when someone leaves the organization, their issues become unassigned.
+Pick a member of the organization to make them responsible for the issue, or let [ownership rules](/docs/ownership-and-grouping-rules/#ownership-rules) assign new issues by file path, URL or tag. Assigned issues show the person's name in the list. Only current members can be assigned; when someone leaves the organization, their issues become unassigned.
 
 ### Priority
 

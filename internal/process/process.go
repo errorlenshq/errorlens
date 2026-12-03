@@ -17,6 +17,7 @@ import (
 	"github.com/errorlenshq/errorlens/internal/crypto"
 	"github.com/errorlenshq/errorlens/internal/db"
 	"github.com/errorlenshq/errorlens/internal/queue"
+	"github.com/errorlenshq/errorlens/internal/rules"
 	"github.com/errorlenshq/errorlens/internal/sourcemap"
 )
 
@@ -27,8 +28,8 @@ const processSQL = `
 		LIMIT 1
 	), ins AS (
 		INSERT INTO issues (org_id, project_id, hash, title, culprit, level, platform,
-		                    first_seen, last_seen, first_release, last_release, priority, user_count)
-		SELECT $1, $2, $5, $6, $7, $8, $9, $10, $10, $11, $11, $17, (COALESCE($18::text, '') <> '')::int
+		                    first_seen, last_seen, first_release, last_release, priority, user_count, stack_shape)
+		SELECT $1, $2, $5, $6, $7, $8, $9, $10, $10, $11, $11, $17, (COALESCE($18::text, '') <> '')::int, $19
 		WHERE NOT EXISTS (SELECT 1 FROM dup)
 		ON CONFLICT (project_id, hash) DO NOTHING
 		RETURNING id, true AS inserted, false AS regressed
@@ -266,6 +267,8 @@ type Outcome struct {
 
 // Processor stores events and maintains issues.
 type Processor struct {
+	rules rulesCache // per-project grouping and ownership rules
+
 	DB *db.DB
 	// Keyring, when set, encrypts stored event payloads.
 	Keyring *crypto.Keyring
@@ -291,6 +294,17 @@ func (p *Processor) Process(ctx context.Context, job *Job) (Outcome, error) {
 		p.SourceMaps.Apply(ctx, job.OrgID, job.ProjectID, job.Event)
 	}
 	ev := Normalize(job.Event, job.ReceivedAt)
+	pr := p.rulesFor(ctx, job.OrgID, job.ProjectID)
+	var rev *rules.Event
+	if len(pr.grouping) > 0 || len(pr.ownership) > 0 {
+		rev = RulesEvent(ev)
+	}
+	// the project's grouping rules decide the fingerprint, unless the SDK set its own
+	if len(ev.Fingerprint) == 0 && len(pr.grouping) > 0 {
+		if fp := pr.grouping.Fingerprint(rev); fp != nil {
+			ev.Fingerprint = fp
+		}
+	}
 	hash, _ := Fingerprint(ev)
 	out := Outcome{EventID: ev.ID}
 
@@ -322,10 +336,15 @@ func (p *Processor) Process(ctx context.Context, job *Job) (Outcome, error) {
 			err := tx.QueryRow(ctx, processSQL,
 				job.OrgID, job.ProjectID, ev.ID, job.ReceivedAt, hash, ev.Title, ev.Culprit, ev.Level, ev.Platform,
 				ev.Timestamp, ev.Release, ev.Environment, tags, job.Scrubbed, payload, sealed,
-				InitialPriority(ev.Level, Unhandled(job.Event)), UserKey(job.Event),
+				InitialPriority(ev.Level, Unhandled(job.Event)), UserKey(job.Event), StackShape(ev),
 			).Scan(&out.IssueID, &out.New, &out.Regressed, &dup)
 			if errors.Is(err, pgx.ErrNoRows) && attempt < 3 {
 				continue
+			}
+			if err == nil && out.New && !dup && len(pr.ownership) > 0 {
+				if owners, line := pr.ownership.Owners(rev); owners != nil {
+					err = assignOwner(ctx, tx, job.OrgID, out.IssueID, owners, line)
+				}
 			}
 			return err
 		}
