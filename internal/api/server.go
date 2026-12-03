@@ -168,7 +168,13 @@ func (s *Server) Handler() http.Handler {
 
 				r.Get("/issues", s.listIssues)
 				r.Get("/issues/{issueID}", s.getIssue)
-				r.With(requireRole("owner", "admin", "member")).Put("/issues/{issueID}", s.updateIssue)
+				member := requireRole("owner", "admin", "member")
+				r.With(member).Put("/issues", s.bulkUpdateIssues)
+				r.With(member).Put("/issues/{issueID}", s.updateIssue)
+				r.Get("/issues/{issueID}/activity", s.listIssueActivity)
+				r.With(member).Post("/issues/{issueID}/comments", s.addComment)
+				r.With(member).Put("/issues/{issueID}/comments/{commentID}", s.editComment)
+				r.With(member).Delete("/issues/{issueID}/comments/{commentID}", s.deleteComment)
 				r.Get("/issues/{issueID}/events", s.listIssueEvents)
 				r.Get("/issues/{issueID}/events/{eventID}", s.getEvent)
 

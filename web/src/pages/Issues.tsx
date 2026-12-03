@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
-import { api, Issue, Project } from "../api";
+import { api, Issue, IssueChange, Priority, Project } from "../api";
 import { linkProps, setQuery, base } from "../router";
 import { Bars, Empty, formatCount, Level, TimeAgo } from "../ui";
 
 const STATUSES = [
   ["unresolved", "Unresolved"],
   ["resolved", "Resolved"],
-  ["ignored", "Ignored"],
+  ["ignored", "Archived"],
   ["all", "All"],
 ] as const;
 
-export function IssuesPage({ org, search }: { org: string; search: string }) {
+export function IssuesPage({ org, search, canEdit }: { org: string; search: string; canEdit: boolean }) {
   const params = new URLSearchParams(search);
   const status = params.get("status") || "unresolved";
   const project = params.get("project") || "";
@@ -22,6 +22,8 @@ export function IssuesPage({ org, search }: { org: string; search: string }) {
   const [data, setData] = useState<{ issues: Issue[]; total: number; totalCapped?: boolean } | null>(null);
   const [error, setError] = useState("");
   const [text, setText] = useState(query);
+  const [selected, setSelected] = useState(new Set<number>());
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     api.projects(org).then(setProjects).catch(() => {});
@@ -37,7 +39,22 @@ export function IssuesPage({ org, search }: { org: string; search: string }) {
     return () => {
       live = false;
     };
-  }, [org, status, project, sort, query, offset]);
+  }, [org, status, project, sort, query, offset, reload]);
+  useEffect(() => setSelected(new Set()), [org, status, project, sort, query, offset]);
+
+  const toggle = (id: number) => setSelected((s) => {
+    const n = new Set(s);
+    if (n.has(id)) n.delete(id); else n.add(id);
+    return n;
+  });
+  const bulk = async (change: IssueChange) => {
+    setError("");
+    try {
+      await api.bulkUpdateIssues(org, [...selected], change);
+      setSelected(new Set());
+      setReload((n) => n + 1);
+    } catch (e) { setError((e as Error).message); }
+  };
 
   // Debounced search box.
   useEffect(() => {
@@ -86,20 +103,45 @@ export function IssuesPage({ org, search }: { org: string; search: string }) {
         )
       ) : (
         <>
-          <div className="issue-list card flush">
+          {canEdit && selected.size > 0 && (
+            <div className="card bulk-bar" role="toolbar" aria-label="Selected issues">
+              <strong>{selected.size} selected</strong>
+              <button className="small" onClick={() => bulk({ status: "resolved" })}>Resolve</button>
+              <button className="ghost small" onClick={() => bulk({ status: "ignored", archive: { untilEscalating: true } })}>Archive until escalating</button>
+              <button className="ghost small" onClick={() => bulk({ assignee: "me" })}>Assign to me</button>
+              <select aria-label="Set priority" value="" onChange={(e) => e.target.value && bulk({ priority: e.target.value as Priority })}>
+                <option value="">Set priority…</option>
+                <option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
+              </select>
+              <button className="link-btn small" onClick={() => setSelected(new Set())}>Clear</button>
+            </div>
+          )}
+          <div className={`issue-list card flush${canEdit ? " selectable" : ""}`}>
             <div className="issue-row head">
+              {canEdit && (
+                <input type="checkbox" aria-label="Select all on this page" checked={selected.size === data.issues.length}
+                  onChange={(e) => setSelected(e.target.checked ? new Set(data.issues.map((i) => i.id)) : new Set())} />
+              )}
               <span>Issue</span>
               <span className="col-trend">Last 24h</span>
               <span className="col-num">Events</span>
             </div>
             {data.issues.map((is) => (
-              <a key={is.id} className="issue-row" {...linkProps(`${base(org)}/issues/${is.id}`)}>
+              <div key={is.id} className={`issue-row${selected.has(is.id) ? " selected" : ""}`}>
+                {canEdit && <input type="checkbox" aria-label={`Select ${is.title}`} checked={selected.has(is.id)} onChange={() => toggle(is.id)} />}
+              <a className="issue-link" {...linkProps(`${base(org)}/issues/${is.id}`)}>
                 <div className="issue-main">
                   <div className="issue-title">
                     <Level level={is.level} />
                     <strong>{is.title}</strong>
+                    {is.priority !== "medium" && <span className={`badge p-${is.priority}`}>{is.priority}</span>}
                     {is.regressedAt && is.status === "unresolved" && <span className="badge warn">Regressed</span>}
-                    {is.status !== "unresolved" && <span className="badge">{is.status}</span>}
+                    {is.status !== "unresolved" && <span className="badge">{is.status === "ignored" ? "archived" : is.status}</span>}
+                    {is.assignee && (
+                      <span className="assignee-chip" title={`Assigned to ${is.assignee.name || is.assignee.email}`}>
+                        {(is.assignee.name || is.assignee.email).slice(0, 2)}
+                      </span>
+                    )}
                   </div>
                   <div className="issue-meta muted">
                     <span className="mono">{is.culprit || "—"}</span>
@@ -111,6 +153,7 @@ export function IssuesPage({ org, search }: { org: string; search: string }) {
                 <div className="col-trend"><Bars data={is.trend} label="Events per hour, last 24 hours" /></div>
                 <div className="col-num">{formatCount(is.count)}</div>
               </a>
+              </div>
             ))}
           </div>
           {data.total > pageSize && (

@@ -31,22 +31,47 @@ type Issue struct {
 	LastRelease  string     `json:"lastRelease"`
 	RegressedAt  *time.Time `json:"regressedAt"`
 	Trend        []int64    `json:"trend"` // events per hour, last 24h, oldest first
+
+	Priority          string        `json:"priority"`
+	Assignee          *activityUser `json:"assignee"`
+	ResolvedInRelease *string       `json:"resolvedInRelease"` // resolved "in the next release" after this one
+	Archive           *archiveState `json:"archive"`           // set while archived (status "ignored")
+}
+
+// archiveState is when an archived issue comes back.
+type archiveState struct {
+	Until           *time.Time `json:"until"`
+	UntilTimesSeen  *int64     `json:"untilTimesSeen"`
+	UntilEscalating bool       `json:"untilEscalating"`
 }
 
 // issueColumns add the events still in the counter buffer (issue_pending, folded into issues every second),
 // so counts and first/last seen are exact; use them with issueFrom. Sorting uses the stored columns.
 const issueColumns = `i.id, p.slug, i.title, i.culprit, i.level, i.platform, i.status,
 	LEAST(i.first_seen, q.first_seen), GREATEST(i.last_seen, q.last_seen), i.times_seen + COALESCE(q.n, 0),
-	i.first_release, i.last_release, i.regressed_at`
+	i.first_release, i.last_release, i.regressed_at, i.priority, i.assignee_id, COALESCE(au.name, ''), COALESCE(au.email, ''),
+	i.resolved_in_release, i.ignore_until, i.ignore_until_times_seen, i.ignore_until_escalating`
 
-const issueFrom = `issues i JOIN projects p ON p.id = i.project_id LEFT JOIN (` + pendingCounts + `) q ON q.issue_id = i.id`
+const issueFrom = `issues i JOIN projects p ON p.id = i.project_id LEFT JOIN (` + pendingCounts + `) q ON q.issue_id = i.id
+	LEFT JOIN users au ON au.id = i.assignee_id`
 
 const pendingCounts = `SELECT issue_id, count(*) AS n, min(seen_at) AS first_seen, max(seen_at) AS last_seen
 	FROM issue_pending GROUP BY issue_id`
 
 func scanIssue(row pgx.Row, is *Issue) error {
-	return row.Scan(&is.ID, &is.ProjectSlug, &is.Title, &is.Culprit, &is.Level, &is.Platform, &is.Status,
-		&is.FirstSeen, &is.LastSeen, &is.TimesSeen, &is.FirstRelease, &is.LastRelease, &is.RegressedAt)
+	var assignee *uuid.UUID
+	var name, email string
+	var a archiveState
+	err := row.Scan(&is.ID, &is.ProjectSlug, &is.Title, &is.Culprit, &is.Level, &is.Platform, &is.Status,
+		&is.FirstSeen, &is.LastSeen, &is.TimesSeen, &is.FirstRelease, &is.LastRelease, &is.RegressedAt,
+		&is.Priority, &assignee, &name, &email, &is.ResolvedInRelease, &a.Until, &a.UntilTimesSeen, &a.UntilEscalating)
+	if assignee != nil {
+		is.Assignee = &activityUser{ID: *assignee, Name: name, Email: email}
+	}
+	if is.Status == "ignored" {
+		is.Archive = &a
+	}
+	return err
 }
 
 // listIssues: ?status=unresolved|resolved|ignored|all &project=slug &query=text
@@ -63,6 +88,7 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 	case "resolved", "ignored":
 		where = append(where, "i.status = "+arg(st))
 	case "all":
+		where = append(where, "i.status <> 'merged'")
 	default:
 		writeError(w, http.StatusBadRequest, "invalid status")
 		return
@@ -265,50 +291,6 @@ func (s *Server) getIssue(w http.ResponseWriter, r *http.Request) {
 		tags = []tagSummary{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"issue": is, "tags": tags})
-}
-
-type updateIssueRequest struct {
-	Status string `json:"status"`
-}
-
-func (s *Server) updateIssue(w http.ResponseWriter, r *http.Request) {
-	id, ok := issueID(w, r)
-	if !ok {
-		return
-	}
-	var req updateIssueRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-	switch req.Status {
-	case "resolved", "unresolved", "ignored":
-	default:
-		writeError(w, http.StatusBadRequest, "status must be resolved, unresolved or ignored")
-		return
-	}
-	var title string
-	ctx := r.Context()
-	err := s.db.InScope(ctx, scope(r), func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `
-			UPDATE issues SET status = $2,
-				resolved_at = CASE WHEN $2 = 'resolved' THEN now() ELSE NULL END
-			WHERE id = $1 RETURNING title`, id, req.Status).Scan(&title); err != nil {
-			return err
-		}
-		return audit.Record(ctx, tx, audit.Entry{
-			OrgID: orgFrom(ctx).ID, ActorID: userFrom(ctx).ID, Action: "issue." + req.Status,
-			Target: strconv.FormatInt(id, 10), IP: clientIP(r),
-		})
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "issue not found")
-		return
-	}
-	if err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": id, "status": req.Status})
 }
 
 type eventSummary struct {

@@ -47,4 +47,4 @@ The right-hand column breaks the issue down by every tag: environment, release, 
 
 ## Resolve or ignore
 
-Use **Resolve** and **Ignore** at the top right. See [Triage](/docs/issues/#triage) and [Regressions](/docs/issues/#regressions).
+Use the controls at the top right to assign the issue, set its priority, resolve or archive it, and the **Activity** section below the event to comment. See [Triage](/docs/issues/#triage), [Activity and comments](/docs/issues/#activity-and-comments) and [Regressions](/docs/issues/#regressions).

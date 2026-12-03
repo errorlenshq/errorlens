@@ -38,7 +38,7 @@ When the quota is reached, ErrorLens rejects further error events until the mont
 To make the quota go further:
 
 - Drop noise in the SDK with `before_send` — health checks, expected 404s, bots.
-- **Ignore** issues you don't intend to fix; ignored issues still count, so filter their source in the SDK if they are frequent.
+- **Archive** issues you don't intend to fix; archived issues still count, so add an [inbound filter](/docs/filters-and-limits/) or filter their source in the SDK if they are frequent.
 - Use a sample rate on very high-volume services: `sample_rate=0.25` (Python) or `sampleRate: 0.25` (JavaScript) sends one error in four.
 
 ## Rate limits

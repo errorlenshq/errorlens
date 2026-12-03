@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { api, EventDetail, Issue, IssueStatus, Payload, TagSummary } from "../api";
+import { api, EventDetail, Issue, Payload, TagSummary } from "../api";
+import { Activity, IssueControls, statusText } from "./IssueWorkflow";
 import { linkProps, base } from "../router";
 import { Bars, formatCount, Level, TimeAgo } from "../ui";
 
-export function IssueDetailPage({ org, id, role }: { org: string; id: number; role: string }) {
+export function IssueDetailPage({ org, id, role, me }: { org: string; id: number; role: string; me: string }) {
   const [issue, setIssue] = useState<Issue | null>(null);
   const [tags, setTags] = useState<TagSummary[]>([]);
   const [eventId, setEventId] = useState("latest");
@@ -22,14 +23,7 @@ export function IssueDetailPage({ org, id, role }: { org: string; id: number; ro
     api.event(org, id, eventId).then(setEvent).catch((e) => setError(e.message));
   }, [org, id, eventId]);
 
-  const setStatus = async (status: IssueStatus) => {
-    try {
-      await api.setIssueStatus(org, id, status);
-      setIssue((i) => (i ? { ...i, status } : i));
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
+  const [changes, setChanges] = useState(0); // refreshes the activity after each change
 
   if (error && !issue) return <p className="error">{error}</p>;
   if (!issue) return <p className="muted">Loading…</p>;
@@ -43,25 +37,16 @@ export function IssueDetailPage({ org, id, role }: { org: string; id: number; ro
           <div className="muted mono">{issue.culprit}</div>
         </div>
         {canEdit && (
-          <div className="actions">
-            {issue.status === "unresolved" ? (
-              <>
-                <button onClick={() => setStatus("resolved")}>Resolve</button>
-                <button className="ghost" onClick={() => setStatus("ignored")}>Ignore</button>
-              </>
-            ) : (
-              <button className="ghost" onClick={() => setStatus("unresolved")}>
-                {issue.status === "resolved" ? "Unresolve" : "Stop ignoring"}
-              </button>
-            )}
-          </div>
+          <IssueControls org={org} issue={issue} onError={setError}
+            onChange={(i) => { setError(""); setIssue((old) => ({ ...i, trend: old?.trend ?? i.trend })); setChanges((n) => n + 1); }} />
         )}
       </div>
       {error && <p className="error">{error}</p>}
 
       <div className="stats">
         <Stat label="Events" value={formatCount(issue.count)} />
-        <Stat label="Status" value={issue.status} cap />
+        <Stat label="Status" value={statusText(issue)} sub={issue.assignee ? `Assigned to ${issue.assignee.name || issue.assignee.email}` : undefined} />
+        <Stat label="Priority" value={issue.priority} cap />
         <Stat label="First seen" value={<TimeAgo iso={issue.firstSeen} />} sub={issue.firstRelease} />
         <Stat label="Last seen" value={<TimeAgo iso={issue.lastSeen} />} sub={issue.lastRelease} />
         <div className="stat chart">
@@ -94,6 +79,7 @@ export function IssueDetailPage({ org, id, role }: { org: string; id: number; ro
             )}
           </div>
           {event && <EventBody payload={event.payload} />}
+          <Activity org={org} issueId={issue.id} canComment={canEdit} me={me} isAdmin={role === "owner" || role === "admin"} refreshKey={changes} />
         </div>
 
         <aside className="detail-side">

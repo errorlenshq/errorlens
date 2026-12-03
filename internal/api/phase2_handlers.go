@@ -162,8 +162,8 @@ func neededScope(method, path string) string {
 		return "read"
 	}
 	switch {
-	case method == http.MethodPut && issueWritePath.MatchString(path):
-		return "issues:write"
+	case issueWritePath.MatchString(path):
+		return "issues:write" // triage: status, assignee, priority, bulk, comments
 	case method == http.MethodPost && releaseFilesPath.MatchString(path):
 		return "releases:write"
 	}
@@ -171,7 +171,7 @@ func neededScope(method, path string) string {
 }
 
 var (
-	issueWritePath   = regexp.MustCompile(`^/api/0/organizations/[^/]+/issues/[0-9]+$`)
+	issueWritePath   = regexp.MustCompile(`^/api/0/organizations/[^/]+/issues(/[0-9]+(/comments(/[0-9]+)?)?)?$`)
 	releaseFilesPath = regexp.MustCompile(`^/api/0/organizations/[^/]+/projects/[^/]+/releases/[^/]+/files$`)
 )
 

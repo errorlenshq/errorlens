@@ -212,7 +212,7 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
   const isAdmin = org.role === "owner" || org.role === "admin";
   let page: React.ReactNode;
   if (section === "issues" && rest[1] && /^\d+$/.test(rest[1])) {
-    page = <IssueDetailPage key={rest[1]} org={org.slug} id={Number(rest[1])} role={org.role} />;
+    page = <IssueDetailPage key={rest[1]} org={org.slug} id={Number(rest[1])} role={org.role} me={session.user.id} />;
   } else if (section === "projects") {
     page = <ProjectsPage org={org} />;
   } else if (section === "account") {
@@ -234,7 +234,7 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
   } else if (section === "settings") {
     page = <SettingsPage org={org} tab={rest[1] ?? "members"} project={rest[2]} />;
   } else {
-    page = <IssuesPage org={org.slug} search={pageSearch} />;
+    page = <IssuesPage org={org.slug} search={pageSearch} canEdit={org.role !== "viewer"} />;
   }
 
   const logout = async () => {

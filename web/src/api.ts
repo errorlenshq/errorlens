@@ -12,6 +12,12 @@ export type Project = {
 };
 
 export type IssueStatus = "unresolved" | "resolved" | "ignored";
+export type Priority = "high" | "medium" | "low";
+export type PersonRef = { id: string; name: string; email: string };
+export type ArchiveState = { until: string | null; untilTimesSeen: number | null; untilEscalating: boolean };
+export type ArchiveRequest = { forMinutes?: number; untilCount?: number; untilEscalating?: boolean };
+export type IssueChange = { status?: IssueStatus; assignee?: string; priority?: Priority; archive?: ArchiveRequest; inNextRelease?: boolean };
+export type ActivityEntry = { id: number; kind: string; user: PersonRef | null; data: Record<string, unknown>; createdAt: string; editedAt: string | null };
 export type Issue = {
   id: number;
   project: string;
@@ -27,6 +33,10 @@ export type Issue = {
   lastRelease: string;
   regressedAt: string | null;
   trend: number[];
+  priority: Priority;
+  assignee: PersonRef | null;
+  resolvedInRelease: string | null;
+  archive: ArchiveState | null;
 };
 export type TagSummary = { key: string; total: number; values: { value: string; count: number }[] };
 
@@ -210,7 +220,15 @@ export const api = {
   issue: (org: string, id: number) =>
     request<{ issue: Issue; tags: TagSummary[] }>("GET", `/organizations/${org}/issues/${id}`),
   setIssueStatus: (org: string, id: number, status: IssueStatus) =>
-    request<{ id: number; status: IssueStatus }>("PUT", `/organizations/${org}/issues/${id}`, { status }),
+    request<Issue>("PUT", `/organizations/${org}/issues/${id}`, { status }),
+  updateIssue: (org: string, id: number, change: IssueChange) => request<Issue>("PUT", `/organizations/${org}/issues/${id}`, change),
+  bulkUpdateIssues: (org: string, ids: number[], change: IssueChange) =>
+    request<{ updated: number }>("PUT", `/organizations/${org}/issues`, { ids, ...change }),
+  issueActivity: (org: string, id: number) => request<ActivityEntry[]>("GET", `/organizations/${org}/issues/${id}/activity`),
+  addComment: (org: string, id: number, text: string) => request<{ id: number }>("POST", `/organizations/${org}/issues/${id}/comments`, { text }),
+  editComment: (org: string, id: number, cid: number, text: string) =>
+    request<void>("PUT", `/organizations/${org}/issues/${id}/comments/${cid}`, { text }),
+  deleteComment: (org: string, id: number, cid: number) => request<void>("DELETE", `/organizations/${org}/issues/${id}/comments/${cid}`),
   issueEvents: (org: string, id: number, before?: string) =>
     request<EventSummary[]>("GET", `/organizations/${org}/issues/${id}/events${qs({ before })}`),
   event: (org: string, issueId: number, eventId: string) =>

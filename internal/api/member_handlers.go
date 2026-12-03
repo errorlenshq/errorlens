@@ -225,6 +225,10 @@ func (s *Server) changeMembership(w http.ResponseWriter, r *http.Request, target
 			if _, err := tx.Exec(ctx, `DELETE FROM memberships WHERE org_id = $1 AND user_id = $2`, org.ID, target); err != nil {
 				return err
 			}
+			// their issues here go back to the unassigned pile rather than pointing at someone who can't see them
+			if _, err := tx.Exec(ctx, `UPDATE issues SET assignee_id = NULL WHERE org_id = $1 AND assignee_id = $2`, org.ID, target); err != nil {
+				return err
+			}
 		} else {
 			action = "member.role"
 			if _, err := tx.Exec(ctx, `UPDATE memberships SET role = $3 WHERE org_id = $1 AND user_id = $2`, org.ID, target, role); err != nil {

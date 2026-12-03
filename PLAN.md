@@ -421,10 +421,10 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 
 ### 16.2 Issue workflow
 - [ ] Assignees (users, teams) and "assigned to me"; ownership rules (path/URL/tag → owner, auto-assign).
-- [ ] Comments and an activity timeline per issue (status changes, assignments, regressions, releases).
-- [ ] Priority (high/medium/low, set automatically from level and handled/unhandled, editable).
-- [ ] Archive with conditions: until escalating, for N events, for a duration, forever; escalation detection.
-- [ ] Resolve in next release / in a commit; regression detection against the resolving release.
+- [x] Comments and an activity timeline per issue (status changes, assignments, regressions, releases).
+- [x] Priority (high/medium/low, set automatically from level and handled/unhandled, editable).
+- [x] Archive with conditions: until escalating, for N events, for a duration, forever; escalation detection.
+- [x] Resolve in next release; regression detection against the resolving release. ("In a commit" waits for 16.3 commit tracking.)
 - [ ] Merge and unmerge issues; per-project grouping rules (fingerprint and stack-trace rules).
 - [ ] Search language (`is:`, `level:`, `release:`, `environment:`, `user.email:`, `tag:value`, `!`, ranges),
   saved views, environment filter, bulk actions.

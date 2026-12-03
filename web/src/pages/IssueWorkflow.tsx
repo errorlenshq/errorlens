@@ -1,0 +1,176 @@
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { ActivityEntry, api, Issue, IssueChange, Member, Priority } from "../api";
+import { TimeAgo } from "../ui";
+
+export const PRIORITIES: Priority[] = ["high", "medium", "low"];
+
+// Archive choices: what the menu offers and the request each one sends.
+const ARCHIVE: [string, IssueChange["archive"]][] = [
+  ["Until it escalates", { untilEscalating: true }],
+  ["For 1 hour", { forMinutes: 60 }],
+  ["For 24 hours", { forMinutes: 1440 }],
+  ["For 7 days", { forMinutes: 10080 }],
+  ["Until 10 more events", { untilCount: 10 }],
+  ["Until 100 more events", { untilCount: 100 }],
+  ["Forever", {}],
+];
+
+/** statusText says what an issue's status means right now, e.g. "Archived until it escalates". */
+export function statusText(i: Issue): string {
+  if (i.status === "resolved") return i.resolvedInRelease ? `Resolved in the release after ${i.resolvedInRelease}` : "Resolved";
+  if (i.status === "ignored") {
+    const a = i.archive;
+    const parts: string[] = [];
+    if (a?.untilEscalating) parts.push("it escalates");
+    if (a?.until) parts.push(new Date(a.until).toLocaleString());
+    if (a?.untilTimesSeen != null) parts.push(`${(a.untilTimesSeen - i.count).toLocaleString()} more events`);
+    return parts.length ? `Archived until ${parts.join(" or ")}` : "Archived";
+  }
+  return i.regressedAt ? "Unresolved (regressed)" : "Unresolved";
+}
+
+/** IssueControls: assignee, priority, resolve and archive. */
+export function IssueControls({ org, issue, onChange, onError }: {
+  org: string; issue: Issue; onChange: (i: Issue) => void; onError: (msg: string) => void;
+}) {
+  const [members, setMembers] = useState<Member[]>([]);
+  useEffect(() => { api.members(org).then((m) => setMembers(m.members)).catch(() => setMembers([])); }, [org]);
+  const change = async (c: IssueChange) => {
+    try { onChange(await api.updateIssue(org, issue.id, c)); } catch (e) { onError((e as Error).message); }
+  };
+
+  return (
+    <div className="actions issue-controls">
+      <select aria-label="Assignee" value={issue.assignee?.id ?? ""} onChange={(e) => change({ assignee: e.target.value })}>
+        <option value="">Unassigned</option>
+        {members.map((m) => <option key={m.userId} value={m.userId}>{m.name || m.email}</option>)}
+      </select>
+      <select aria-label="Priority" className={`priority-select p-${issue.priority}`} value={issue.priority}
+        onChange={(e) => change({ priority: e.target.value as Priority })}>
+        {PRIORITIES.map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)} priority</option>)}
+      </select>
+      {issue.status === "unresolved" ? (
+        <>
+          <button onClick={() => change({ status: "resolved" })}>Resolve</button>
+          {issue.lastRelease && (
+            <button className="ghost" title={`Events from ${issue.lastRelease} won't reopen it; a newer release will`}
+              onClick={() => change({ status: "resolved", inNextRelease: true })}>Resolve in next release</button>
+          )}
+          <select aria-label="Archive" value="" onChange={(e) => {
+            const choice = ARCHIVE[Number(e.target.value)];
+            if (choice) change({ status: "ignored", archive: choice[1] });
+          }}>
+            <option value="" disabled>Archive…</option>
+            {ARCHIVE.map(([label], n) => <option key={label} value={n}>{label}</option>)}
+          </select>
+        </>
+      ) : (
+        <button className="ghost" onClick={() => change({ status: "unresolved" })}>
+          {issue.status === "resolved" ? "Unresolve" : "Unarchive"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** duration: 60 -> "1 hour", 1440 -> "24 hours", 10080 -> "7 days". */
+export function duration(min: number): string {
+  const plural = (n: number, u: string) => `${n} ${u}${n === 1 ? "" : "s"}`;
+  if (min % 1440 === 0 && min >= 2880) return plural(min / 1440, "day");
+  if (min % 60 === 0) return plural(min / 60, "hour");
+  return plural(min, "minute");
+}
+
+function describe(e: ActivityEntry, members: Map<string, string>): string {
+  const d = e.data as Record<string, unknown>;
+  switch (e.kind) {
+    case "status": {
+      if (d.status === "resolved") return d.inNextRelease ? `resolved it in the release after ${d.inNextRelease}` : "resolved it";
+      if (d.status === "unresolved") return "marked it unresolved";
+      const until: string[] = [];
+      if (d.untilEscalating) until.push("it escalates");
+      if (d.untilCount) until.push(`${d.untilCount} more events`);
+      const span = d.forMinutes ? ` for ${duration(Number(d.forMinutes))}` : "";
+      if (!until.length) return `archived it${span || " for good"}`;
+      return `archived it${span}${span ? ", or" : ""} until ${until.join(" or ")}`;
+    }
+    case "assigned":
+      return d.assignee ? `assigned it to ${members.get(String(d.assignee)) ?? "a former member"}` : "unassigned it";
+    case "priority":
+      return `changed priority from ${d.from} to ${d.to}`;
+    case "regression":
+      return d.release ? `It came back in ${d.release}` : "It came back after being resolved";
+    case "unarchived":
+      return d.reason === "escalating" ? "It escalated and was unarchived"
+        : d.reason === "count" ? "It reached its event count and was unarchived" : "Its archive time was up";
+    case "merged":
+      return `merged ${d.count ?? ""} issue(s) into this one`;
+    case "unmerged":
+      return "split events back out into their own issue";
+  }
+  return e.kind;
+}
+
+/** Activity: the issue's timeline and comments. */
+export function Activity({ org, issueId, canComment, me, isAdmin, refreshKey }: {
+  org: string; issueId: number; canComment: boolean; me: string; isAdmin: boolean; refreshKey: unknown;
+}) {
+  const [entries, setEntries] = useState<ActivityEntry[] | null>(null);
+  const [members, setMembers] = useState(new Map<string, string>());
+  const [text, setText] = useState("");
+  const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => { api.issueActivity(org, issueId).then(setEntries).catch((e) => setError(e.message)); }, [org, issueId]);
+  useEffect(load, [load, refreshKey]);
+  useEffect(() => {
+    api.members(org).then((m) => setMembers(new Map(m.members.map((x) => [x.userId, x.name || x.email])))).catch(() => {});
+  }, [org]);
+
+  const run = async (fn: () => Promise<unknown>) => {
+    setError("");
+    try { await fn(); load(); } catch (e) { setError((e as Error).message); }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (text.trim()) run(async () => { await api.addComment(org, issueId, text); setText(""); });
+  };
+
+  return (
+    <section className="card activity">
+      <h2>Activity</h2>
+      {entries?.length === 0 && <p className="muted small">Nothing yet. Assignments, status changes, regressions and comments show up here.</p>}
+      <ol className="timeline">
+        {entries?.map((e) => (
+          <li key={e.id} className={`timeline-item ${e.kind}`}>
+            <div className="timeline-head">
+              <strong>{e.user ? (e.user.name || e.user.email) : "ErrorLens"}</strong>{" "}
+              {e.kind === "comment" ? <span className="muted">commented</span> : <span>{describe(e, members)}</span>}
+              <span className="muted small"> · <TimeAgo iso={e.createdAt} />{e.editedAt ? " · edited" : ""}</span>
+              {e.kind === "comment" && (e.user?.id === me || isAdmin) && editing?.id !== e.id && (
+                <span className="timeline-actions">
+                  {e.user?.id === me && <button className="link-btn small" onClick={() => setEditing({ id: e.id, text: String(e.data.text) })}>Edit</button>}
+                  <button className="link-btn small" onClick={() => confirm("Delete this comment?") && run(() => api.deleteComment(org, issueId, e.id))}>Delete</button>
+                </span>
+              )}
+            </div>
+            {e.kind === "comment" && (editing?.id === e.id ? (
+              <form className="comment-form" onSubmit={(ev) => { ev.preventDefault(); run(async () => { await api.editComment(org, issueId, e.id, editing.text); setEditing(null); }); }}>
+                <textarea rows={3} autoFocus aria-label="Edit comment"
+                  onFocus={(ev) => { const n = ev.currentTarget.value.length; ev.currentTarget.setSelectionRange(n, n); }} value={editing.text} onChange={(ev) => setEditing({ id: e.id, text: ev.target.value })} />
+                <div className="row"><button className="small">Save</button><button type="button" className="ghost small" onClick={() => setEditing(null)}>Cancel</button></div>
+              </form>
+            ) : <p className="comment-text">{String(e.data.text)}</p>)}
+          </li>
+        ))}
+      </ol>
+      {canComment && (
+        <form className="comment-form" onSubmit={submit}>
+          <textarea rows={3} placeholder="Add a comment: what you found, a link to the fix…" value={text} maxLength={10000}
+            onChange={(e) => setText(e.target.value)} aria-label="Comment" />
+          <button disabled={!text.trim()}>Comment</button>
+        </form>
+      )}
+      {error && <p className="error">{error}</p>}
+    </section>
+  );
+}
