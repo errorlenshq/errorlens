@@ -69,6 +69,10 @@ func (s *Server) loadOrg(next http.Handler) http.Handler {
 				return
 			}
 			o.Role = t.Role
+			if need := neededScope(r.Method, r.URL.EscapedPath()); !t.allows(need) {
+				writeError(w, http.StatusForbidden, "this API token's scopes don't include "+need)
+				return
+			}
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), orgKey, &o)))
 			return
 		}

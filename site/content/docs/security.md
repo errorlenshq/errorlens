@@ -23,17 +23,42 @@ Two-factor authentication (2FA) asks for a 6-digit code from an authenticator ap
 
 You can turn 2FA off again from the same page; it asks for a current code first.
 
+### Require 2FA for an organization
+
+Owners can require two-factor authentication for everyone under **Settings → Security**. Members without it can't open the organization until they turn it on in **Your account**, and they're told why. API tokens keep working. You need 2FA yourself before you can require it, so you can't lock yourself out.
+
 ## Single sign-on
 
 Self-hosted servers can let people sign in with any OpenID Connect provider — Google Workspace, Microsoft Entra ID, Okta, Keycloak, Authentik and others — and can add people from allowed email domains to an organization automatically on their first sign-in. See the `ERRORLENS_OIDC_*` settings in [Configuration](/docs/configuration/).
 
 ## Sessions
 
-A sign-in lasts 14 days. **Sign out** ends the session on all your organization subdomains at once. Resetting your password through **Forgot password?** signs you out on every device.
+A sign-in lasts 14 days. **Sign out** ends the session on all your organization subdomains at once.
+
+**Your account → Where you're signed in** lists your sessions: device, address and last activity. You can sign out any one of them, or all of them except the current one.
+
+- Changing your password, or turning 2FA on or off, signs out every other session.
+- Resetting your password through **Forgot password?** signs you out everywhere.
+- When your account is signed in from a browser or network it hasn't used before, you get an email with the device and address. If it wasn't you, change your password and sign out the other sessions.
 
 ## API tokens
 
-API tokens let scripts and CI use the ErrorLens API — for example to [upload source maps](/docs/releases-source-maps/). Create them under **Settings → API tokens** (admins and owners). Each token has a role — *admin*, *member* or *viewer* — and can do only what a person with that role could. The token is shown once, starts with `el_`, and is stored only as a hash; delete it to revoke it immediately.
+API tokens let scripts and CI use the ErrorLens API, for example to [upload source maps](/docs/releases-source-maps/). Admins and owners create them under **Settings → API tokens**. Pick what the token is for, and it can do only that:
+
+| Purpose | Can |
+|---|---|
+| Upload source maps (CI) | upload release files, nothing else |
+| Read only | read issues, events, logs, traces and settings |
+| Triage issues | read, and resolve or ignore issues |
+| Full access (admin) | everything an admin can |
+
+Tokens also have limits beyond their purpose:
+
+- **Expiry.** Tokens expire after 30 days, 90 days (the default) or a year, unless you choose "never".
+- **The creator's access.** A token never has more rights than the person who created it has *now*. It stops working when that person leaves the organization.
+- **Organization data only.** Tokens can't reach account settings: password, two-factor, sessions or invitations.
+
+The token is shown once, starts with `el_`, and is stored only as a hash. Revoke it to stop it immediately. Over the API, `POST /api/0/organizations/{org}/tokens` takes `scopes` (`read`, `issues:write`, `releases:write`, `admin`) and `expiresInDays`.
 
 Send it as a bearer token:
 

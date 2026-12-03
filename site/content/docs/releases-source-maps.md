@@ -34,7 +34,7 @@ Source maps are uploaded per release and stored privately. They are never served
 
 ### 1. Create an API token
 
-Open **Settings → API tokens**, create a token with the *member* role (enough to upload), and store it as a secret in your CI, e.g. `ERRORLENS_AUTH_TOKEN`. Tokens start with `el_`.
+Open **Settings → API tokens** and create a token for **Upload source maps (CI)**: it can upload release files and nothing else. Store it as a secret in your CI, e.g. `ERRORLENS_AUTH_TOKEN`. Tokens start with `el_`.
 
 ### 2. Upload from CI
 

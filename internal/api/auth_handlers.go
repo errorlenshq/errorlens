@@ -406,8 +406,9 @@ func (s *Server) tokenSession(w http.ResponseWriter, r *http.Request, next http.
 			UPDATE api_tokens t SET last_used_at = now()
 			FROM memberships m JOIN users u ON u.id = m.user_id
 			WHERE t.token_hash = $1 AND m.org_id = t.org_id AND m.user_id = t.created_by
-			RETURNING t.org_id, t.role, m.role, u.id, u.email, u.name`, auth.HashToken(token),
-		).Scan(&t.OrgID, &t.Role, &memberRole, &u.ID, &u.Email, &u.Name)
+			  AND (t.expires_at IS NULL OR t.expires_at > now())
+			RETURNING t.org_id, t.role, t.scopes, m.role, u.id, u.email, u.name`, auth.HashToken(token),
+		).Scan(&t.OrgID, &t.Role, &t.Scopes, &memberRole, &u.ID, &u.Email, &u.Name)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusUnauthorized, "invalid API token")

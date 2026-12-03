@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,12 +30,17 @@ type APIToken struct {
 	Role       string     `json:"role"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt"`
+	Scopes     []string   `json:"scopes"` // null: everything the role allows
+	ExpiresAt  *time.Time `json:"expiresAt"`
 }
+
+// TokenScopes are what a token can be limited to. Every request needs exactly one of them (neededScope).
+var TokenScopes = []string{"read", "issues:write", "releases:write", "admin"}
 
 func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) {
 	out := []APIToken{}
 	err := s.db.InScope(r.Context(), scope(r), func(tx pgx.Tx) error {
-		rows, err := tx.Query(r.Context(), `SELECT id, name, prefix, role, created_at, last_used_at FROM api_tokens ORDER BY created_at DESC`)
+		rows, err := tx.Query(r.Context(), `SELECT id, name, prefix, role, created_at, last_used_at, scopes, expires_at FROM api_tokens ORDER BY created_at DESC`)
 		if err != nil {
 			return err
 		}
@@ -52,8 +59,10 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name string `json:"name"`
-		Role string `json:"role"`
+		Name          string   `json:"name"`
+		Role          string   `json:"role"`
+		Scopes        []string `json:"scopes"`        // omitted: everything the role allows
+		ExpiresInDays int      `json:"expiresInDays"` // 0: never
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -70,6 +79,29 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "role must be admin, member or viewer")
 		return
 	}
+	if req.Scopes != nil {
+		if len(req.Scopes) == 0 {
+			writeError(w, http.StatusBadRequest, "choose at least one scope: "+strings.Join(TokenScopes, ", "))
+			return
+		}
+		for _, sc := range req.Scopes {
+			if !slices.Contains(TokenScopes, sc) {
+				writeError(w, http.StatusBadRequest, "unknown scope "+sc+": use "+strings.Join(TokenScopes, ", "))
+				return
+			}
+		}
+		slices.Sort(req.Scopes)
+		req.Scopes = slices.Compact(req.Scopes)
+	}
+	if req.ExpiresInDays < 0 || req.ExpiresInDays > 3650 {
+		writeError(w, http.StatusBadRequest, "expiresInDays must be 0 (never) to 3650")
+		return
+	}
+	var expires *time.Time
+	if req.ExpiresInDays > 0 {
+		t := time.Now().Add(time.Duration(req.ExpiresInDays) * 24 * time.Hour)
+		expires = &t
+	}
 	raw, _, err := auth.NewToken()
 	if err != nil {
 		s.internalError(w, r, err)
@@ -79,8 +111,9 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := uuid.New()
 	err = s.db.InScope(ctx, scope(r), func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO api_tokens (id, org_id, name, token_hash, prefix, role, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, orgFrom(ctx).ID, req.Name, auth.HashToken(token), token[:10], req.Role, userFrom(ctx).ID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO api_tokens (id, org_id, name, token_hash, prefix, role, created_by, scopes, expires_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, id, orgFrom(ctx).ID, req.Name, auth.HashToken(token), token[:10], req.Role,
+			userFrom(ctx).ID, req.Scopes, expires); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: orgFrom(ctx).ID, ActorID: userFrom(ctx).ID, Action: "api_token.create", Target: req.Name, IP: clientIP(r)})
@@ -89,7 +122,7 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "token": token})
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "token": token, "scopes": req.Scopes, "expiresAt": expires})
 }
 
 func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) {
@@ -111,9 +144,36 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) {
 
 // tokenAuth is attached to requests authenticated with an API token.
 type tokenAuth struct {
-	OrgID uuid.UUID
-	Role  string
+	OrgID  uuid.UUID
+	Role   string
+	Scopes []string // nil: all
 }
+
+// allows reports whether the token's scopes cover scope.
+func (t *tokenAuth) allows(scope string) bool {
+	return t.Scopes == nil || slices.Contains(t.Scopes, scope)
+}
+
+// neededScope is the scope a token needs for a request inside an organization. Reads need "read"; the two
+// common automation writes have their own scopes; every other change needs "admin", so a new write route
+// is admin-only for scoped tokens until it's given a narrower scope here.
+func neededScope(method, path string) string {
+	if method == http.MethodGet || method == http.MethodHead {
+		return "read"
+	}
+	switch {
+	case method == http.MethodPut && issueWritePath.MatchString(path):
+		return "issues:write"
+	case method == http.MethodPost && releaseFilesPath.MatchString(path):
+		return "releases:write"
+	}
+	return "admin"
+}
+
+var (
+	issueWritePath   = regexp.MustCompile(`^/api/0/organizations/[^/]+/issues/[0-9]+$`)
+	releaseFilesPath = regexp.MustCompile(`^/api/0/organizations/[^/]+/projects/[^/]+/releases/[^/]+/files$`)
+)
 
 // --- logs --------------------------------------------------------------------------------------
 

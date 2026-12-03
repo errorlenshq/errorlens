@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -353,5 +354,83 @@ func TestMetrics(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("metrics lack %s", want)
 		}
+	}
+}
+
+// Scoped tokens do only what they're for; expired tokens stop working.
+func TestTokenScopesAndExpiry(t *testing.T) {
+	a := newApp(t, false)
+	a.bootstrap("javascript")
+	a.db.Pool.Exec(context.Background(), `INSERT INTO issues (org_id, project_id, hash, title, first_seen, last_seen)
+		SELECT org_id, id, 'h', 'TypeError: x', now(), now() FROM projects LIMIT 1`)
+	var issueID int64
+	a.db.Pool.QueryRow(context.Background(), `SELECT id FROM issues LIMIT 1`).Scan(&issueID)
+
+	newToken := func(body map[string]any) (int, string) {
+		code, b := a.req("POST", "/api/0/organizations/acme/tokens", body, nil)
+		var r struct{ Token string }
+		json.Unmarshal(b, &r)
+		return code, r.Token
+	}
+	if code, _ := newToken(map[string]any{"name": "x", "scopes": []string{"everything"}}); code != 400 {
+		t.Fatalf("unknown scope = %d", code)
+	}
+	if code, _ := newToken(map[string]any{"name": "x", "scopes": []string{}}); code != 400 {
+		t.Fatalf("empty scopes = %d", code)
+	}
+	if code, _ := newToken(map[string]any{"name": "x", "expiresInDays": -1}); code != 400 {
+		t.Fatalf("negative expiry = %d", code)
+	}
+	_, upload := newToken(map[string]any{"name": "CI uploads", "role": "member", "scopes": []string{"releases:write"}})
+	_, reader := newToken(map[string]any{"name": "dashboard", "role": "admin", "scopes": []string{"read"}})
+	_, triage := newToken(map[string]any{"name": "triage bot", "role": "member", "scopes": []string{"read", "issues:write"}})
+	_, expiring := newToken(map[string]any{"name": "temp", "role": "member", "expiresInDays": 1})
+
+	a.http.Jar, _ = cookiejar.New(nil) // only tokens authenticate from here on
+	call := func(token, method, path string, body any, ct string) int {
+		h := map[string]string{"Authorization": "Bearer " + token}
+		if ct != "" {
+			h["Content-Type"] = ct
+		}
+		code, _ := a.req(method, path, body, h)
+		return code
+	}
+	uploadFile := func(token, release string) int {
+		var b bytes.Buffer
+		mw := multipart.NewWriter(&b)
+		mw.WriteField("name", "~/static/app.js.map")
+		fw, _ := mw.CreateFormFile("file", "f")
+		fw.Write([]byte(`{"version":3,"sources":[],"mappings":""}`))
+		mw.Close()
+		return call(token, "POST", "/api/0/organizations/acme/projects/web/releases/"+release+"/files", b.Bytes(), mw.FormDataContentType())
+	}
+	issue := "/api/0/organizations/acme/issues/" + fmt.Sprint(issueID)
+	resolve := map[string]string{"status": "resolved"}
+
+	checks := []struct {
+		name string
+		got  int
+		want int
+	}{
+		{"upload token uploads", uploadFile(upload, "web@1.0.0"), 201},
+		{"upload token, release name with a slash", uploadFile(upload, url.PathEscape("frontend/web@1.0.0")), 201},
+		{"upload token can't read issues", call(upload, "GET", "/api/0/organizations/acme/issues", nil, ""), 403},
+		{"upload token can't resolve issues", call(upload, "PUT", issue, resolve, ""), 403},
+		{"upload token can't create projects", call(upload, "POST", "/api/0/organizations/acme/projects", map[string]string{"name": "x", "platform": "python"}, ""), 403},
+		{"read token reads", call(reader, "GET", "/api/0/organizations/acme/issues", nil, ""), 200},
+		{"read token (admin role) can't change anything", call(reader, "POST", "/api/0/organizations/acme/alerts/rules", map[string]any{}, ""), 403},
+		{"read token can't upload", uploadFile(reader, "web@1.0.0"), 403},
+		{"triage token resolves", call(triage, "PUT", issue, resolve, ""), 200},
+		{"triage token can't manage tokens", call(triage, "POST", "/api/0/organizations/acme/tokens", map[string]string{"name": "y"}, ""), 403},
+		{"unscoped token works within its role", call(expiring, "GET", "/api/0/organizations/acme/issues", nil, ""), 200},
+	}
+	for _, c := range checks {
+		if c.got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, c.got, c.want)
+		}
+	}
+	a.db.Pool.Exec(context.Background(), `UPDATE api_tokens SET expires_at = now() - interval '1 second' WHERE name = 'temp'`)
+	if code := call(expiring, "GET", "/api/0/organizations/acme/issues", nil, ""); code != 401 {
+		t.Errorf("expired token = %d", code)
 	}
 }

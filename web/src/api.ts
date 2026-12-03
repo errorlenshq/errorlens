@@ -66,7 +66,10 @@ export type AuditEntry = { id: number; actorEmail: string | null; action: string
 
 export type LogLine = { id: number; timestamp: string; project: string; severity: string; body: string; traceId: string; release: string; environment: string; attributes: Record<string, string> };
 export type Release = { version: string; project: string; firstEvent: string | null; lastEvent: string | null; createdAt: string; newIssues: number; files: number };
-export type APIToken = { id: string; name: string; prefix: string; role: string; createdAt: string; lastUsedAt: string | null };
+export type APIToken = {
+  id: string; name: string; prefix: string; role: string; createdAt: string; lastUsedAt: string | null;
+  scopes: string[] | null; expiresAt: string | null;
+};
 
 export type AuthConfig = { tenantDomain?: string; publicUrl?: string; signupEnabled: boolean; emailEnabled: boolean; sso: { name: string } | null };
 export type BillingInfo = {
@@ -242,7 +245,8 @@ export const api = {
   releases: (org: string, project?: string, offset?: number) =>
     request<Release[]>("GET", `/organizations/${org}/releases${qs({ project, offset })}`),
   tokens: (org: string) => request<APIToken[]>("GET", `/organizations/${org}/tokens`),
-  createToken: (org: string, name: string, role: string) => request<{ id: string; token: string }>("POST", `/organizations/${org}/tokens`, { name, role }),
+  createToken: (org: string, body: { name: string; role: string; scopes?: string[]; expiresInDays: number }) =>
+    request<{ id: string; token: string }>("POST", `/organizations/${org}/tokens`, body),
   deleteToken: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/tokens/${id}`),
 
   inviteInfo: (token: string) =>
