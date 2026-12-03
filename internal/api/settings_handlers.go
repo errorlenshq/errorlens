@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/errorlenshq/errorlens/internal/audit"
 	"github.com/errorlenshq/errorlens/internal/auth"
+	"github.com/errorlenshq/errorlens/internal/ingest"
 )
 
 // ProjectSettings is the editable configuration of a project.
@@ -25,16 +27,33 @@ type ProjectSettings struct {
 	ScrubIP         string       `json:"scrubIp"`
 	SensitiveFields []string     `json:"sensitiveFields"`
 	SafeFields      []string     `json:"safeFields"`
+	Filters         Filters      `json:"filters"`
 	Keys            []ProjectKey `json:"keys"`
+}
+
+// Filters are a project's inbound filters (see ingest.Filters).
+type Filters struct {
+	BrowserExtensions bool     `json:"browserExtensions"`
+	Localhost         bool     `json:"localhost"`
+	WebCrawlers       bool     `json:"webCrawlers"`
+	ErrorMessages     []string `json:"errorMessages"`
+	Releases          []string `json:"releases"`
+}
+
+// RateLimit allows Count events per Window seconds for a DSN key.
+type RateLimit struct {
+	Count  int `json:"count"`
+	Window int `json:"window"`
 }
 
 // ProjectKey is a DSN key.
 type ProjectKey struct {
-	ID        uuid.UUID `json:"id"`
-	Label     string    `json:"label"`
-	DSN       string    `json:"dsn"`
-	Active    bool      `json:"active"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID        uuid.UUID  `json:"id"`
+	Label     string     `json:"label"`
+	DSN       string     `json:"dsn"`
+	Active    bool       `json:"active"`
+	CreatedAt time.Time  `json:"createdAt"`
+	RateLimit *RateLimit `json:"rateLimit"` // null: no per-key limit
 }
 
 func (s *Server) getProjectSettings(w http.ResponseWriter, r *http.Request) {
@@ -42,14 +61,16 @@ func (s *Server) getProjectSettings(w http.ResponseWriter, r *http.Request) {
 	err := s.db.InScope(r.Context(), scope(r), func(tx pgx.Tx) error {
 		var seq int64
 		if err := tx.QueryRow(r.Context(), `
-			SELECT id, name, slug, platform, retention_days, scrub_defaults, scrub_ip, sensitive_fields, safe_fields, seq
+			SELECT id, name, slug, platform, retention_days, scrub_defaults, scrub_ip, sensitive_fields, safe_fields, seq,
+			       filter_browser_extensions, filter_localhost, filter_web_crawlers, filter_error_messages, filter_releases
 			FROM projects WHERE slug = $1`, chi.URLParam(r, "project"),
 		).Scan(&ps.ID, &ps.Name, &ps.Slug, &ps.Platform, &ps.RetentionDays, &ps.ScrubDefaults, &ps.ScrubIP,
-			&ps.SensitiveFields, &ps.SafeFields, &seq); err != nil {
+			&ps.SensitiveFields, &ps.SafeFields, &seq, &ps.Filters.BrowserExtensions, &ps.Filters.Localhost,
+			&ps.Filters.WebCrawlers, &ps.Filters.ErrorMessages, &ps.Filters.Releases); err != nil {
 			return err
 		}
-		rows, err := tx.Query(r.Context(), `SELECT id, label, public_key, is_active, created_at FROM project_keys
-			WHERE project_id = $1 ORDER BY created_at`, ps.ID)
+		rows, err := tx.Query(r.Context(), `SELECT id, label, public_key, is_active, created_at, rate_limit_count, rate_limit_window
+			FROM project_keys WHERE project_id = $1 ORDER BY created_at`, ps.ID)
 		if err != nil {
 			return err
 		}
@@ -57,8 +78,12 @@ func (s *Server) getProjectSettings(w http.ResponseWriter, r *http.Request) {
 		for rows.Next() {
 			var k ProjectKey
 			var pub string
-			if err := rows.Scan(&k.ID, &k.Label, &pub, &k.Active, &k.CreatedAt); err != nil {
+			var rc, rw *int
+			if err := rows.Scan(&k.ID, &k.Label, &pub, &k.Active, &k.CreatedAt, &rc, &rw); err != nil {
 				return err
+			}
+			if rc != nil && rw != nil {
+				k.RateLimit = &RateLimit{Count: *rc, Window: *rw}
 			}
 			k.DSN = s.dsn(pub, seq)
 			ps.Keys = append(ps.Keys, k)
@@ -87,6 +112,7 @@ type projectSettingsRequest struct {
 	ScrubIP         string   `json:"scrubIp"`
 	SensitiveFields []string `json:"sensitiveFields"`
 	SafeFields      []string `json:"safeFields"`
+	Filters         *Filters `json:"filters"` // omitted: unchanged
 }
 
 func cleanList(in []string, max int) ([]string, bool) {
@@ -128,6 +154,15 @@ func (s *Server) updateProjectSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "field lists allow up to 100 entries of 100 characters")
 		return
 	}
+	if f := req.Filters; f != nil {
+		f.ErrorMessages, f.Releases = trimList(f.ErrorMessages), trimList(f.Releases)
+		for _, list := range [][]string{f.ErrorMessages, f.Releases} {
+			if err := ingest.ValidateGlobs(list); err != nil {
+				writeError(w, http.StatusBadRequest, "inbound filters: "+err.Error())
+				return
+			}
+		}
+	}
 	ctx := r.Context()
 	err := s.db.InScope(ctx, scope(r), func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE projects SET name=$2, platform=$3, retention_days=$4, scrub_defaults=$5,
@@ -140,11 +175,30 @@ func (s *Server) updateProjectSettings(w http.ResponseWriter, r *http.Request) {
 		if tag.RowsAffected() == 0 {
 			return pgx.ErrNoRows
 		}
+		if f := req.Filters; f != nil {
+			if _, err := tx.Exec(ctx, `UPDATE projects SET filter_browser_extensions=$2, filter_localhost=$3,
+				filter_web_crawlers=$4, filter_error_messages=$5, filter_releases=$6 WHERE slug=$1`,
+				chi.URLParam(r, "project"), f.BrowserExtensions, f.Localhost, f.WebCrawlers, f.ErrorMessages, f.Releases); err != nil {
+				return err
+			}
+		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: orgFrom(ctx).ID, ActorID: userFrom(ctx).ID,
 			Action: "project.update", Target: chi.URLParam(r, "project"), IP: clientIP(r),
-			Data: map[string]any{"scrubDefaults": req.ScrubDefaults, "scrubIp": req.ScrubIP, "retentionDays": req.RetentionDays}})
+			Data: map[string]any{"scrubDefaults": req.ScrubDefaults, "scrubIp": req.ScrubIP, "retentionDays": req.RetentionDays, "filters": req.Filters}})
 	})
+	s.ingestKeysChanged() // ingest caches scrubbing and filter settings with the key
 	s.finish(w, r, err, map[string]bool{"ok": true})
+}
+
+// trimList drops empty entries and surrounding spaces; nil becomes empty.
+func trimList(in []string) []string {
+	out := []string{}
+	for _, v := range in {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
@@ -209,26 +263,49 @@ func (s *Server) updateKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Active bool `json:"active"`
+		Active    *bool           `json:"active"`    // omitted: unchanged
+		RateLimit json.RawMessage `json:"rateLimit"` // omitted: unchanged; null: no limit; {"count":n,"window":seconds}
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	var limit *RateLimit
+	setLimit := len(req.RateLimit) > 0
+	if setLimit && string(req.RateLimit) != "null" {
+		limit = &RateLimit{}
+		if err := json.Unmarshal(req.RateLimit, limit); err != nil || limit.Count < 1 || limit.Count > 1_000_000 ||
+			limit.Window < 1 || limit.Window > 86400 {
+			writeError(w, http.StatusBadRequest, "rateLimit needs count (1–1,000,000) and window (1–86,400 seconds), or null for no limit")
+			return
+		}
+	}
 	ctx := r.Context()
 	err = s.db.InScope(ctx, scope(r), func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE project_keys k SET is_active = $2 FROM projects p
-			WHERE k.id = $1 AND p.id = k.project_id AND p.slug = $3`, id, req.Active, chi.URLParam(r, "project"))
-		if err != nil {
+		var keyID uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT k.id FROM project_keys k JOIN projects p ON p.id = k.project_id
+			WHERE k.id = $1 AND p.slug = $2`, id, chi.URLParam(r, "project")).Scan(&keyID); err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
+		data := map[string]any{}
+		if req.Active != nil {
+			if _, err := tx.Exec(ctx, `UPDATE project_keys SET is_active = $2 WHERE id = $1`, id, *req.Active); err != nil {
+				return err
+			}
+			data["active"] = *req.Active
 		}
-		action := "project_key.disable"
-		if req.Active {
-			action = "project_key.enable"
+		if setLimit {
+			var count, window *int
+			if limit != nil {
+				count, window = &limit.Count, &limit.Window
+			}
+			if _, err := tx.Exec(ctx, `UPDATE project_keys SET rate_limit_count = $2, rate_limit_window = $3 WHERE id = $1`,
+				id, count, window); err != nil {
+				return err
+			}
+			data["rateLimit"] = limit
 		}
-		return audit.Record(ctx, tx, audit.Entry{OrgID: orgFrom(ctx).ID, ActorID: userFrom(ctx).ID, Action: action, Target: id.String(), IP: clientIP(r)})
+		return audit.Record(ctx, tx, audit.Entry{OrgID: orgFrom(ctx).ID, ActorID: userFrom(ctx).ID, Action: "project_key.update",
+			Target: id.String(), IP: clientIP(r), Data: data})
 	})
 	s.ingestKeysChanged()
 	s.finish(w, r, err, map[string]bool{"ok": true})

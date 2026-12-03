@@ -398,16 +398,24 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 ### 16.1 Security hardening (continuous; nothing is unbreakable, so: layered defences + audits)
 - [x] Route-by-route authorization matrix test: every endpoint × every role × another org's IDs
   (`internal/api/authz_test.go`; extend it with every new route).
-- [ ] RLS coverage check: every tenant table has a policy (test fails when a new table lacks one).
-- [ ] Session security review: cookie flags, rotation on login/2FA/password change, revoke all sessions,
-  list active sessions.
-- [ ] Org-enforced 2FA; login alerts for new devices; account lockout backoff.
-- [ ] Content-Security-Policy and XSS review of every place event data is rendered.
-- [ ] SSRF review (webhooks, uptime checks, source map fetch): private ranges, redirects, DNS rebinding.
-- [ ] Dependency and image scanning in CI (govulncheck, npm audit, container scan); signed releases.
-- [ ] Secrets at rest: encryption key rotation; API token scopes and expiry (tokens are hashed, tied to
-  their creator's current membership and role, and limited to organization routes).
-- [ ] Ingest abuse: per-key rate limits, inbound filters, spike protection.
+- [x] RLS coverage check: every tenant table has a policy (test fails when a new table lacks one). Found
+  org_keys without RLS (the app role had no grants); RLS now denies it anyway.
+- [x] Session security: list sessions (device, address, last active), sign out one or all others; password
+  and 2FA changes sign out other sessions.
+- [x] Org-enforced 2FA (owner must use it first); new sign-in alerts (browser + /24 or /48 network).
+  Lockout backoff already exists (per-IP and per-email login limits).
+- [x] CSP and XSS review: no path found (event data only rendered as text, no data-built links). CSP adds
+  script-src/object-src; HSTS on https; COOP/CORP on the dashboard; CI fails on unsafe UI constructs.
+- [x] SSRF review: connect-time IP check already covered DNS rebinding and redirects; the blocklist gained
+  0.0.0.0/8, NAT64/6to4/Teredo, special-purpose ranges and Azure's platform address.
+- [x] Dependency and image scanning in CI (govulncheck, npm audit, Trivy). Fixed 14 Go standard library
+  vulnerabilities (Go 1.27.4) and go-jose CVE-2026-116587. Releases already carry SBOM and provenance.
+- [x] API token scopes (read, issues:write, releases:write, admin) and expiry; tokens are hashed, tied to
+  their creator's current membership and role, and limited to organization routes.
+- [ ] Encryption key rotation (re-wrap organization keys with a new master key): needs a careful migration
+  plan and a backup first; not started.
+- [x] Ingest abuse: per-key rate limits, inbound filters (extensions, localhost, crawlers, message and
+  release patterns), spike protection (orgs with a quota). Docs: /docs/filters-and-limits/.
 - [ ] External penetration test and a public security.txt / disclosure policy (needs the owner).
 
 ### 16.2 Issue workflow

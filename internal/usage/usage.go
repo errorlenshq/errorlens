@@ -24,6 +24,7 @@ type Meter struct {
 	mu      sync.Mutex
 	pending map[key]*counts
 	state   map[uuid.UUID]*orgState
+	hourly  map[uuid.UUID]*hourCount
 }
 
 type key struct {
@@ -31,35 +32,87 @@ type key struct {
 	day string
 }
 
-type counts struct{ accepted, dropped, logs int64 }
+type counts struct{ accepted, dropped, filtered, logs int64 }
 
 type orgState struct {
 	quota     *int64
-	used      int64 // month-to-date accepted, including unflushed
+	used      int64   // month-to-date accepted, including unflushed
+	spike     bool    // spike protection on
+	hourlyAvg float64 // accepted events per hour over the last 7 full days
 	refreshed time.Time
+}
+
+// hourCount counts an organization's accepted events in the current UTC hour (this process only).
+type hourCount struct {
+	hour time.Time
+	n    int64
+}
+
+// Decision is what Check decided about a batch of events.
+type Decision struct {
+	OK         bool
+	Reason     string // "quota" or "spike" when not OK
+	RetryAfter int    // seconds the SDK should wait
+}
+
+// SpikeCap is the most events an organization may send in one hour with spike protection on: ten times its
+// usual hourly volume, but never below 2% of its monthly quota or 50 events, so a small or new organization
+// isn't throttled by its own quiet history.
+func SpikeCap(hourlyAvg float64, quota int64) int64 {
+	c := int64(10 * hourlyAvg)
+	if q := quota / 50; q > c {
+		c = q
+	}
+	if c < 50 {
+		c = 50
+	}
+	return c
 }
 
 // NewMeter returns a meter; call Run to flush periodically.
 func NewMeter(d *db.DB, log *slog.Logger) *Meter {
-	return &Meter{DB: d, Log: log, pending: map[key]*counts{}, state: map[uuid.UUID]*orgState{}}
+	return &Meter{DB: d, Log: log, pending: map[key]*counts{}, state: map[uuid.UUID]*orgState{}, hourly: map[uuid.UUID]*hourCount{}}
 }
 
 func today() string { return time.Now().UTC().Format(time.DateOnly) }
 
-// Allow reports whether org may ingest n more events this month, and
-// records them as accepted or dropped accordingly.
-func (m *Meter) Allow(ctx context.Context, org uuid.UUID, n int) bool {
+// Check decides whether org may ingest n more events now, and records them as accepted or dropped. It
+// refuses when the monthly quota is used up, or, with spike protection, when this hour's volume is far
+// above the organization's usual rate.
+func (m *Meter) Check(ctx context.Context, org uuid.UUID, n int) Decision {
 	st := m.orgState(ctx, org)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c := m.counter(org)
 	if st.quota != nil && st.used+int64(n) > *st.quota {
 		c.dropped += int64(n)
-		return false
+		return Decision{Reason: "quota", RetryAfter: 3600}
 	}
+	now := time.Now().UTC()
+	hour := now.Truncate(time.Hour)
+	h := m.hourly[org]
+	if h == nil || !h.hour.Equal(hour) {
+		h = &hourCount{hour: hour}
+		m.hourly[org] = h
+	}
+	if st.quota != nil && st.spike && h.n+int64(n) > SpikeCap(st.hourlyAvg, *st.quota) {
+		c.dropped += int64(n)
+		return Decision{Reason: "spike", RetryAfter: int(hour.Add(time.Hour).Sub(now).Seconds()) + 1}
+	}
+	h.n += int64(n)
 	st.used += int64(n)
 	c.accepted += int64(n)
-	return true
+	return Decision{OK: true}
+}
+
+// Allow is Check without the reason.
+func (m *Meter) Allow(ctx context.Context, org uuid.UUID, n int) bool { return m.Check(ctx, org, n).OK }
+
+// Filtered records events dropped by the project's inbound filters (not counted against the quota).
+func (m *Meter) Filtered(org uuid.UUID, n int) {
+	m.mu.Lock()
+	m.counter(org).filtered += int64(n)
+	m.mu.Unlock()
 }
 
 // Dropped records events rejected for other reasons (e.g. rate limits).
@@ -95,13 +148,17 @@ func (m *Meter) orgState(ctx context.Context, org uuid.UUID) *orgState {
 		return st
 	}
 	var quota *int64
-	var used int64
+	var used, week int64
+	var spike bool
 	err := m.DB.System(ctx, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT monthly_event_quota FROM organizations WHERE id = $1`, org).Scan(&quota); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT monthly_event_quota, spike_protection FROM organizations WHERE id = $1`, org).Scan(&quota, &spike); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `SELECT COALESCE(sum(events_accepted), 0) FROM usage_daily
-			WHERE org_id = $1 AND day >= date_trunc('month', now() AT TIME ZONE 'UTC')::date`, org).Scan(&used)
+		return tx.QueryRow(ctx, `SELECT
+			COALESCE(sum(events_accepted) FILTER (WHERE day >= date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0),
+			COALESCE(sum(events_accepted) FILTER (WHERE day >= (now() AT TIME ZONE 'UTC')::date - 7 AND day < (now() AT TIME ZONE 'UTC')::date), 0)
+			FROM usage_daily WHERE org_id = $1 AND day >= LEAST(date_trunc('month', now() AT TIME ZONE 'UTC')::date, (now() AT TIME ZONE 'UTC')::date - 7)`,
+			org).Scan(&used, &week)
 	})
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -116,7 +173,7 @@ func (m *Meter) orgState(ctx context.Context, org uuid.UUID) *orgState {
 	if c := m.pending[key{org, today()}]; c != nil {
 		used += c.accepted
 	}
-	st = &orgState{quota: quota, used: used, refreshed: time.Now()}
+	st = &orgState{quota: quota, used: used, spike: spike, hourlyAvg: float64(week) / (7 * 24), refreshed: time.Now()}
 	m.state[org] = st
 	return st
 }
@@ -133,13 +190,14 @@ func (m *Meter) Flush(ctx context.Context) error {
 	err := m.DB.System(ctx, func(tx pgx.Tx) error {
 		for k, c := range batch {
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO usage_daily (org_id, day, events_accepted, events_dropped, logs_accepted)
-				VALUES ($1, $2, $3, $4, $5)
+				INSERT INTO usage_daily (org_id, day, events_accepted, events_dropped, events_filtered, logs_accepted)
+				VALUES ($1, $2, $3, $4, $5, $6)
 				ON CONFLICT (org_id, day) DO UPDATE SET
 					events_accepted = usage_daily.events_accepted + EXCLUDED.events_accepted,
 					events_dropped  = usage_daily.events_dropped + EXCLUDED.events_dropped,
+					events_filtered = usage_daily.events_filtered + EXCLUDED.events_filtered,
 					logs_accepted   = usage_daily.logs_accepted + EXCLUDED.logs_accepted`,
-				k.org, k.day, c.accepted, c.dropped, c.logs); err != nil {
+				k.org, k.day, c.accepted, c.dropped, c.filtered, c.logs); err != nil {
 				return err
 			}
 		}
@@ -156,6 +214,7 @@ func (m *Meter) Flush(ctx context.Context) error {
 			}
 			p.accepted += c.accepted
 			p.dropped += c.dropped
+			p.filtered += c.filtered
 			p.logs += c.logs
 		}
 		m.mu.Unlock()

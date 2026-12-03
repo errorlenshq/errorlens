@@ -108,35 +108,51 @@ func (s *Server) revokeOtherSessionsHandler(w http.ResponseWriter, r *http.Reque
 	s.finish(w, r, err, nil)
 }
 
-// orgSecurity shows the organization's security settings.
+// orgSecurity shows the organization's security and protection settings.
 func (s *Server) orgSecurity(w http.ResponseWriter, r *http.Request) {
 	o := orgFrom(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{"require2fa": o.Require2FA})
+	var spike bool
+	var quota *int64
+	err := s.db.InScope(r.Context(), scope(r), func(tx pgx.Tx) error {
+		return tx.QueryRow(r.Context(), `SELECT spike_protection, monthly_event_quota FROM organizations WHERE id = $1`, o.ID).Scan(&spike, &quota)
+	})
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"require2fa": o.Require2FA, "spikeProtection": spike, "hasQuota": quota != nil})
 }
 
 // updateOrgSecurity lets an owner require two-factor authentication for every member. The owner must use
 // it themselves first, so they can't lock themselves out.
 func (s *Server) updateOrgSecurity(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Require2FA bool `json:"require2fa"`
+		Require2FA      *bool `json:"require2fa"`      // omitted: unchanged
+		SpikeProtection *bool `json:"spikeProtection"` // omitted: unchanged
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 	ctx := r.Context()
 	u, o := userFrom(ctx), orgFrom(ctx)
-	if req.Require2FA && !u.MFAEnabled {
+	if req.Require2FA != nil && *req.Require2FA && !u.MFAEnabled {
 		writeError(w, http.StatusBadRequest, "turn on two-factor authentication for your own account first")
 		return
 	}
+	var out struct {
+		Require2FA      bool `json:"require2fa"`
+		SpikeProtection bool `json:"spikeProtection"`
+	}
 	err := s.db.InScope(ctx, scope(r), func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE organizations SET require_2fa = $2 WHERE id = $1`, o.ID, req.Require2FA); err != nil {
+		if err := tx.QueryRow(ctx, `UPDATE organizations SET require_2fa = COALESCE($2, require_2fa),
+			spike_protection = COALESCE($3, spike_protection) WHERE id = $1 RETURNING require_2fa, spike_protection`,
+			o.ID, req.Require2FA, req.SpikeProtection).Scan(&out.Require2FA, &out.SpikeProtection); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: o.ID, ActorID: u.ID, Action: "org.security", IP: clientIP(r),
-			Data: map[string]any{"require2fa": req.Require2FA}})
+			Data: map[string]any{"require2fa": out.Require2FA, "spikeProtection": out.SpikeProtection}})
 	})
-	s.finish(w, r, err, map[string]any{"require2fa": req.Require2FA})
+	s.finish(w, r, err, out)
 }
 
 // deviceFingerprint identifies a browser on a network: the user agent plus the address's network

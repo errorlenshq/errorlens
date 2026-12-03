@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/errorlenshq/errorlens/internal/metrics"
+	"golang.org/x/time/rate"
 	"io"
 	"log/slog"
 	"net/http"
@@ -52,8 +53,9 @@ type Handler struct {
 	// Per-key rate limit: Burst events, refilling one every Every.
 	limiter *auth.Limiter
 
-	mu    sync.Mutex
-	cache map[string]cachedKey // public key -> project
+	mu        sync.Mutex
+	cache     map[string]cachedKey // public key -> project
+	keyLimits map[uuid.UUID]*keyLimit
 
 	// Monitors, when set, receives cron check-ins.
 	Monitors *monitor.Service
@@ -67,10 +69,14 @@ type Handler struct {
 }
 
 type projectKey struct {
+	KeyID      uuid.UUID
 	OrgID      uuid.UUID
 	ProjectID  uuid.UUID
 	ProjectSeq int64
 	Scrub      scrub.Config
+	Filters    *Filters // nil: none
+	RateCount  int      // per-key limit: RateCount events per RateWindow seconds (0: none)
+	RateWindow int
 }
 
 type cachedKey struct {
@@ -182,6 +188,10 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 				fail(w, http.StatusBadRequest, "invalid event JSON")
 				return
 			}
+			if reason := key.Filters.Match(ev); reason != "" {
+				h.filtered(key, reason)
+				continue
+			}
 			events = append(events, ev)
 		case "transaction":
 			var ev map[string]any
@@ -285,6 +295,12 @@ func (h *Handler) store(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid event JSON")
 		return
 	}
+	if reason := key.Filters.Match(ev); reason != "" {
+		h.filtered(key, reason)
+		id, _ := ev["event_id"].(string)
+		ok(w, id) // accepted as far as the SDK knows: it must not retry
+		return
+	}
 	if !h.allow(w, key, 1) {
 		return
 	}
@@ -297,32 +313,80 @@ func (h *Handler) store(w http.ResponseWriter, r *http.Request) {
 	ok(w, id)
 }
 
-// allow applies the per-key rate limit; SDKs back off when they see the rate-limit header.
+// allow decides whether n events from key may be queued: the server-wide per-project limit, the key's own
+// limit, then the organization's monthly quota and spike protection. SDKs back off on the rate-limit header.
 func (h *Handler) allow(w http.ResponseWriter, key *projectKey, n int) bool {
 	if n == 0 {
 		return true
+	}
+	refuse := func(reason, limits string, retry int) bool {
+		metrics.IngestItems.WithLabelValues("event", reason).Add(float64(n))
+		w.Header().Set("Retry-After", strconv.Itoa(retry))
+		w.Header().Set(hdrRateLimits, limits)
+		msg := map[string]string{"rate_limited": "rate limit exceeded", "key_rate_limited": "this DSN key's rate limit is exceeded",
+			"over_quota": "monthly event quota exceeded", "spike_protected": "spike protection: far more events than usual this hour"}[reason]
+		fail(w, http.StatusTooManyRequests, msg)
+		return false
 	}
 	for i := 0; i < n; i++ {
 		if !h.limiter.Allow(key.ProjectID.String()) {
 			if h.Meter != nil {
 				h.Meter.Dropped(key.OrgID, n)
 			}
-			metrics.IngestItems.WithLabelValues("event", "rate_limited").Add(float64(n))
-			w.Header().Set("Retry-After", "1")
-			w.Header().Set(hdrRateLimits, "1::key")
-			fail(w, http.StatusTooManyRequests, "rate limit exceeded")
-			return false
+			return refuse("rate_limited", "1::key", 1)
 		}
 	}
-	if h.Meter != nil && !h.Meter.Allow(context.Background(), key.OrgID, n) {
-		// Monthly quota reached: tell SDKs to back off for an hour.
-		metrics.IngestItems.WithLabelValues("event", "over_quota").Add(float64(n))
-		w.Header().Set("Retry-After", "3600")
-		w.Header().Set(hdrRateLimits, "3600::organization:quota_exceeded")
-		fail(w, http.StatusTooManyRequests, "monthly event quota exceeded")
-		return false
+	if key.RateCount > 0 {
+		if lim := h.keyLimiter(key); !lim.AllowN(time.Now(), n) {
+			if h.Meter != nil {
+				h.Meter.Dropped(key.OrgID, n)
+			}
+			retry := int(float64(key.RateWindow)/float64(key.RateCount)*float64(n)) + 1
+			return refuse("key_rate_limited", strconv.Itoa(retry)+"::key", retry)
+		}
+	}
+	if h.Meter != nil {
+		switch d := h.Meter.Check(context.Background(), key.OrgID, n); {
+		case d.OK:
+		case d.Reason == "spike":
+			return refuse("spike_protected", strconv.Itoa(d.RetryAfter)+"::organization:spike_protection", d.RetryAfter)
+		default:
+			return refuse("over_quota", "3600::organization:quota_exceeded", 3600)
+		}
 	}
 	return true
+}
+
+// keyLimiter returns the token bucket for a key's own limit, rebuilt when the limit changes.
+func (h *Handler) keyLimiter(key *projectKey) *rate.Limiter {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.keyLimits == nil {
+		h.keyLimits = map[uuid.UUID]*keyLimit{}
+	}
+	kl := h.keyLimits[key.KeyID]
+	if kl == nil || kl.count != key.RateCount || kl.window != key.RateWindow {
+		if len(h.keyLimits) > 10_000 {
+			h.keyLimits = map[uuid.UUID]*keyLimit{}
+		}
+		kl = &keyLimit{count: key.RateCount, window: key.RateWindow,
+			lim: rate.NewLimiter(rate.Limit(float64(key.RateCount)/float64(key.RateWindow)), key.RateCount)}
+		h.keyLimits[key.KeyID] = kl
+	}
+	return kl.lim
+}
+
+type keyLimit struct {
+	count, window int
+	lim           *rate.Limiter
+}
+
+// filtered counts an event dropped by an inbound filter.
+func (h *Handler) filtered(key *projectKey, reason string) {
+	metrics.IngestItems.WithLabelValues("event", "filtered_"+reason).Inc()
+	if h.Meter != nil {
+		h.Meter.Filtered(key.OrgID, 1)
+	}
 }
 
 // enqueue scrubs the event and queues it for processing. The unscrubbed
@@ -416,18 +480,32 @@ func (h *Handler) lookup(ctx context.Context, public string) (*projectKey, error
 
 	var k projectKey
 	var ipMode string
+	var fExt, fLocal, fCrawl bool
+	var fMsgs, fRels []string
+	var rateCount, rateWindow *int
 	// Key lookup is cross-tenant by nature: the key identifies the tenant.
 	err := h.DB.System(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
-			SELECT p.org_id, p.id, p.seq, p.scrub_defaults, p.scrub_ip, p.sensitive_fields, p.safe_fields
+			SELECT k.id, p.org_id, p.id, p.seq, p.scrub_defaults, p.scrub_ip, p.sensitive_fields, p.safe_fields,
+			       p.filter_browser_extensions, p.filter_localhost, p.filter_web_crawlers, p.filter_error_messages, p.filter_releases,
+			       k.rate_limit_count, k.rate_limit_window
 			FROM project_keys k JOIN projects p ON p.id = k.project_id
 			WHERE k.public_key = $1 AND k.is_active`, public,
-		).Scan(&k.OrgID, &k.ProjectID, &k.ProjectSeq, &k.Scrub.Defaults, &ipMode, &k.Scrub.SensitiveFields, &k.Scrub.SafeFields)
+		).Scan(&k.KeyID, &k.OrgID, &k.ProjectID, &k.ProjectSeq, &k.Scrub.Defaults, &ipMode, &k.Scrub.SensitiveFields, &k.Scrub.SafeFields,
+			&fExt, &fLocal, &fCrawl, &fMsgs, &fRels, &rateCount, &rateWindow)
 	})
 	var result *projectKey
 	switch {
 	case err == nil:
 		k.Scrub.IP = scrub.IPMode(ipMode)
+		if f, ferr := NewFilters(fExt, fLocal, fCrawl, fMsgs, fRels); ferr == nil {
+			k.Filters = f
+		} else {
+			h.Log.Warn("ingest: invalid inbound filters, ignoring them", "project", k.ProjectID, "err", ferr)
+		}
+		if rateCount != nil && rateWindow != nil {
+			k.RateCount, k.RateWindow = *rateCount, *rateWindow
+		}
 		result = &k
 	case errors.Is(err, pgx.ErrNoRows):
 	default:

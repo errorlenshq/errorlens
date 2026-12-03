@@ -1,6 +1,6 @@
 import { usePaged } from "../paged";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api, AuditEntry, Invitation, Member, Organization, Project, ProjectSettings } from "../api";
+import { api, InboundFilters, ProjectKey, RateLimit, AuditEntry, Invitation, Member, Organization, Project, ProjectSettings } from "../api";
 import { linkProps, navigate, base } from "../router";
 import { TimeAgo } from "../ui";
 import { TokensSection } from "./Tokens";
@@ -48,6 +48,8 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
   const [ps, setPs] = useState<ProjectSettings | null>(null);
   const [sensitive, setSensitive] = useState("");
   const [safe, setSafe] = useState("");
+  const [filterMessages, setFilterMessages] = useState("");
+  const [filterReleases, setFilterReleases] = useState("");
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
 
@@ -56,12 +58,16 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
       setPs(p);
       setSensitive(p.sensitiveFields.join(", "));
       setSafe(p.safeFields.join(", "));
+      setFilterMessages(p.filters.errorMessages.join("\n"));
+      setFilterReleases(p.filters.releases.join("\n"));
     }).catch((e) => setError(e.message));
   }, [org, slug]);
   useEffect(load, [load]);
 
   if (!ps) return error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>;
   const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
+  const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+  const setFilter = (k: keyof InboundFilters, v: boolean) => setPs({ ...ps, filters: { ...ps.filters, [k]: v } });
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -70,6 +76,7 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
       await api.saveProjectSettings(org, slug, {
         name: ps.name, platform: ps.platform, retentionDays: ps.retentionDays, scrubDefaults: ps.scrubDefaults,
         scrubIp: ps.scrubIp, sensitiveFields: list(sensitive), safeFields: list(safe),
+        filters: { ...ps.filters, errorMessages: lines(filterMessages), releases: lines(filterReleases) },
       });
       setMsg("Saved.");
     } catch (err) { setError((err as Error).message); }
@@ -109,6 +116,30 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
         <label>Never remove these fields
           <input placeholder="e.g. session_count" value={safe} onChange={(e) => setSafe(e.target.value)} />
         </label>
+
+        <h2>Inbound filters</h2>
+        <p className="muted small">
+          Error events that match are dropped when they arrive: not stored, not counted against your quota, and
+          shown as filtered in usage.
+        </p>
+        <label className="inline">
+          <input type="checkbox" checked={ps.filters.browserExtensions} onChange={(e) => setFilter("browserExtensions", e.target.checked)} />
+          Errors caused by browser extensions
+        </label>
+        <label className="inline">
+          <input type="checkbox" checked={ps.filters.localhost} onChange={(e) => setFilter("localhost", e.target.checked)} />
+          Events from localhost (local development)
+        </label>
+        <label className="inline">
+          <input type="checkbox" checked={ps.filters.webCrawlers} onChange={(e) => setFilter("webCrawlers", e.target.checked)} />
+          Web crawlers and bots (search engines, SEO tools, monitors)
+        </label>
+        <label>Ignore errors whose message matches (one per line, * matches anything)
+          <textarea rows={3} placeholder={"*ResizeObserver loop*\nNetworkError when attempting to fetch resource."} value={filterMessages} onChange={(e) => setFilterMessages(e.target.value)} />
+        </label>
+        <label>Ignore errors from these releases (one per line, * matches anything)
+          <textarea rows={2} placeholder={"*-dev\nstaging@*"} value={filterReleases} onChange={(e) => setFilterReleases(e.target.value)} />
+        </label>
         <div className="row">
           <button>Save changes</button>
           {msg && <span className="ok-text">{msg}</span>}
@@ -124,6 +155,7 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
               <strong>{k.label}</strong>
               {!k.active && <span className="badge warn">disabled</span>}
               <code className="mono ellipsis grow">{k.dsn}</code>
+              <KeyRateLimit org={org} project={slug} k={k} onSaved={load} />
               <button className="ghost" onClick={async () => { await api.setKeyActive(org, slug, k.id, !k.active); load(); }}>
                 {k.active ? "Disable" : "Enable"}
               </button>
@@ -248,18 +280,60 @@ function AuditLog({ org }: { org: string }) {
   );
 }
 
+const WINDOWS: [number, string][] = [[60, "minute"], [3600, "hour"], [86400, "day"]];
+
+// KeyRateLimit shows and edits a DSN key's own rate limit.
+function KeyRateLimit({ org, project, k, onSaved }: { org: string; project: string; k: ProjectKey; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [count, setCount] = useState(k.rateLimit ? String(k.rateLimit.count) : "");
+  const [win, setWin] = useState(k.rateLimit?.window ?? 60);
+  const [error, setError] = useState("");
+  const label = k.rateLimit
+    ? `${k.rateLimit.count.toLocaleString()} events per ${WINDOWS.find(([s]) => s === k.rateLimit!.window)?.[1] ?? `${k.rateLimit.window}s`}`
+    : "no key limit";
+  const save = async (limit: RateLimit | null) => {
+    setError("");
+    try { await api.setKeyRateLimit(org, project, k.id, limit); setEditing(false); onSaved(); } catch (e) { setError((e as Error).message); }
+  };
+  if (!editing) return <button className="link-btn small" title="Rate limit for this key" onClick={() => setEditing(true)}>{label}</button>;
+  return (
+    <span className="row">
+      <input type="number" min={1} aria-label="Events" placeholder="events" value={count} onChange={(e) => setCount(e.target.value)} style={{ width: 100 }} />
+      <select aria-label="Per" value={win} onChange={(e) => setWin(Number(e.target.value))}>
+        {WINDOWS.map(([s, name]) => <option key={s} value={s}>per {name}</option>)}
+      </select>
+      <button className="small" onClick={() => save(count ? { count: Number(count), window: win } : null)}>Save</button>
+      {k.rateLimit && <button className="ghost small" onClick={() => save(null)}>Remove</button>}
+      <button className="ghost small" onClick={() => setEditing(false)}>Cancel</button>
+      {error && <span className="error">{error}</span>}
+    </span>
+  );
+}
+
 // SecuritySection lets owners require two-factor authentication for every member.
 function SecuritySection({ org }: { org: string }) {
   const [require2fa, setRequire2fa] = useState<boolean | null>(null);
+  const [spike, setSpike] = useState<{ on: boolean; hasQuota: boolean } | null>(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
-  useEffect(() => { api.orgSecurity(org).then((s) => setRequire2fa(s.require2fa)).catch((e) => setError(e.message)); }, [org]);
+  useEffect(() => {
+    api.orgSecurity(org).then((s) => { setRequire2fa(s.require2fa); setSpike({ on: s.spikeProtection, hasQuota: s.hasQuota }); })
+      .catch((e) => setError(e.message));
+  }, [org]);
   const change = async (value: boolean) => {
     setError(""); setSaved("");
     try {
-      const s = await api.updateOrgSecurity(org, value);
+      const s = await api.updateOrgSecurity(org, { require2fa: value });
       setRequire2fa(s.require2fa);
       setSaved(s.require2fa ? "Two-factor authentication is now required." : "Two-factor authentication is no longer required.");
+    } catch (e) { setError((e as Error).message); }
+  };
+  const changeSpike = async (value: boolean) => {
+    setError(""); setSaved("");
+    try {
+      const s = await api.updateOrgSecurity(org, { spikeProtection: value });
+      setSpike((x) => x && { ...x, on: s.spikeProtection });
+      setSaved(s.spikeProtection ? "Spike protection is on." : "Spike protection is off.");
     } catch (e) { setError((e as Error).message); }
   };
   if (require2fa === null) return error ? <p className="error">{error}</p> : null;
@@ -274,6 +348,19 @@ function SecuritySection({ org }: { org: string }) {
         Members without it can't open this organization until they turn it on in Your account. API tokens keep
         working. You need two-factor authentication yourself to turn this on.
       </p>
+      {spike?.hasQuota && (
+        <>
+          <h2>Spike protection</h2>
+          <label className="inline">
+            <input type="checkbox" checked={spike.on} onChange={(e) => changeSpike(e.target.checked)} />
+            Drop sudden floods of errors instead of spending the month's quota in an hour
+          </label>
+          <p className="muted small">
+            When an hour brings far more errors than usual (ten times your normal hourly volume, and at least 2% of the
+            monthly quota), further errors that hour are dropped and SDKs are told to wait.
+          </p>
+        </>
+      )}
       {saved && <p className="success">{saved}</p>}
       {error && <p className="error">{error}</p>}
     </section>

@@ -108,6 +108,22 @@ func (a *app) req(method, path string, body any, headers map[string]string) (int
 	return resp.StatusCode, out
 }
 
+// raw sends a request and returns the response (headers included); the body is drained and closed.
+func (a *app) raw(method, path string, body []byte, headers map[string]string) *http.Response {
+	a.t.Helper()
+	r, _ := http.NewRequest(method, a.srv.URL+path, bytes.NewReader(body))
+	for k, v := range headers {
+		r.Header.Set(k, v)
+	}
+	resp, err := a.http.Do(r)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	return resp
+}
+
 // bootstrap creates the owner, org "acme" and a project; returns DSN key and project id.
 func (a *app) bootstrap(platform string) (key string, seq string) {
 	a.req("POST", "/api/0/setup", map[string]string{"email": "o@example.com", "password": "a long password!", "organizationName": "Acme"}, nil)

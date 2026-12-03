@@ -47,10 +47,13 @@ export type Payload = Record<string, any>;
 export type EventDetail = EventSummary & { payload: Payload; prev: string | null; next: string | null };
 
 
-export type ProjectKey = { id: string; label: string; dsn: string; active: boolean; createdAt: string };
+export type RateLimit = { count: number; window: number };
+export type ProjectKey = { id: string; label: string; dsn: string; active: boolean; createdAt: string; rateLimit: RateLimit | null };
+export type InboundFilters = { browserExtensions: boolean; localhost: boolean; webCrawlers: boolean; errorMessages: string[]; releases: string[] };
 export type ProjectSettings = {
   id: string; name: string; slug: string; platform: string; retentionDays: number;
   scrubDefaults: boolean; scrubIp: "keep" | "truncate" | "drop"; sensitiveFields: string[]; safeFields: string[];
+  filters: InboundFilters;
   keys: ProjectKey[];
 };
 export type AlertChannel = { id: string; kind: "email" | "slack" | "discord" | "webhook"; name: string; target: string; hasSecret: boolean; enabled: boolean; createdAt: string };
@@ -168,8 +171,9 @@ export const api = {
   changePassword: (currentPassword: string, newPassword: string) => request<void>("POST", "/auth/password", { currentPassword, newPassword }),
   mfaStatus: () => request<{ enabled: boolean; recoveryCodesLeft: number }>("GET", "/auth/mfa"),
   sessions: () => request<Session[]>("GET", "/auth/sessions"),
-  orgSecurity: (org: string) => request<{ require2fa: boolean }>("GET", `/organizations/${org}/security`),
-  updateOrgSecurity: (org: string, require2fa: boolean) => request<{ require2fa: boolean }>("PUT", `/organizations/${org}/security`, { require2fa }),
+  orgSecurity: (org: string) => request<{ require2fa: boolean; spikeProtection: boolean; hasQuota: boolean }>("GET", `/organizations/${org}/security`),
+  updateOrgSecurity: (org: string, change: { require2fa?: boolean; spikeProtection?: boolean }) =>
+    request<{ require2fa: boolean; spikeProtection: boolean }>("PUT", `/organizations/${org}/security`, change),
   revokeSession: (id: string) => request<void>("DELETE", `/auth/sessions/${id}`),
   revokeOtherSessions: () => request<void>("DELETE", "/auth/sessions"),
   mfaSetup: () => request<{ secret: string; uri: string }>("POST", "/auth/mfa/setup", {}),
@@ -220,6 +224,8 @@ export const api = {
     forgetProjects(org, request<{ ok: boolean }>("POST", `/organizations/${org}/projects/${p}/keys`, { label })),
   setKeyActive: (org: string, p: string, id: string, active: boolean) =>
     forgetProjects(org, request<{ ok: boolean }>("PUT", `/organizations/${org}/projects/${p}/keys/${id}`, { active })),
+  setKeyRateLimit: (org: string, p: string, id: string, rateLimit: RateLimit | null) =>
+    request<{ ok: boolean }>("PUT", `/organizations/${org}/projects/${p}/keys/${id}`, { rateLimit }),
 
   channels: (org: string) => request<AlertChannel[]>("GET", `/organizations/${org}/alerts/channels`),
   createChannel: (org: string, b: { kind: string; name: string; url?: string; secret?: string; emails?: string[] }) =>
