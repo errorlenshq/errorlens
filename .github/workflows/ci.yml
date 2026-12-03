@@ -46,6 +46,12 @@ jobs:
         run: go test -race -count=1 ./...
       - name: Build binary
         run: CGO_ENABLED=0 go build -trimpath -o bin/errorlens ./cmd/errorlens
+      - name: Known vulnerabilities in Go code and the standard library
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+      - name: Known vulnerabilities in npm dependencies
+        run: |
+          (cd web && npm audit --omit=dev --audit-level=high)
+          (cd site && npm audit --omit=dev --audit-level=high)
 
   docker:
     runs-on: ubuntu-latest
@@ -59,4 +65,10 @@ jobs:
           context: .
           file: deploy/Dockerfile
           push: false
+          load: true
           tags: errorlens/errorlens:ci
+      - name: Scan the image
+        # High and critical issues that have a fix fail the build. Trivy runs from its official image.
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1
+          image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed errorlens/errorlens:ci
