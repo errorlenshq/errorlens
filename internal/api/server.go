@@ -204,6 +204,10 @@ func (s *Server) Handler() http.Handler {
 					r.Post("/keys", s.createKey)
 					r.Put("/keys/{keyID}", s.updateKey)
 					r.Get("/rules", s.getProjectRules)
+					r.Get("/forwarders", s.listForwarders)
+					r.Post("/forwarders", s.createForwarder)
+					r.Delete("/forwarders/{forwarderID}", s.deleteForwarder)
+					r.Post("/forwarders/{forwarderID}/test", s.testForwarder)
 					r.Put("/rules", s.updateProjectRules)
 				})
 

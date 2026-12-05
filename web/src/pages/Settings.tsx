@@ -1,6 +1,6 @@
 import { usePaged } from "../paged";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api, CodeMapping, Repository, InboundFilters, ProjectKey, RateLimit, AuditEntry, Invitation, Member, Organization, Project, ProjectRules, ProjectSettings } from "../api";
+import { api, CodeMapping, Forwarder, Repository, InboundFilters, ProjectKey, RateLimit, AuditEntry, Invitation, Member, Organization, Project, ProjectRules, ProjectSettings } from "../api";
 import { linkProps, navigate, base } from "../router";
 import { TimeAgo } from "../ui";
 import { TokensSection } from "./Tokens";
@@ -166,6 +166,7 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
 
       <IssueRules org={org} slug={slug} />
       <SourceCode org={org} slug={slug} />
+      <Forwarding org={org} slug={slug} />
 
       <section className="card">
         <h2>Client keys (DSN)</h2>
@@ -502,6 +503,60 @@ function SourceCode({ org, slug }: { org: string; slug: string }) {
         </form>
       )}
       {error && <p className="error">{error}</p>}
+    </section>
+  );
+}
+
+/** Data forwarding: copies of every new error event, after scrubbing, to the team's own systems. */
+function Forwarding({ org, slug }: { org: string; slug: string }) {
+  const [list, setList] = useState<Forwarder[]>([]);
+  const [kind, setKind] = useState("webhook");
+  const [cfg, setCfg] = useState<Forwarder["config"]>({});
+  const [secret, setSecret] = useState("");
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  const load = useCallback(() => { api.forwarders(org, slug).then(setList).catch((e) => setError(e.message)); }, [org, slug]);
+  useEffect(load, [load]);
+  const run = async (f: () => Promise<unknown>, ok = "") => { setError(""); setMsg(""); try { await f(); setMsg(ok); load(); } catch (e) { setError((e as Error).message); } };
+  const field = (k: keyof Forwarder["config"], label: string, ph: string, required = false) => (
+    <label>{label}<input className="mono" required={required} placeholder={ph} value={cfg[k] ?? ""} onChange={(e) => setCfg({ ...cfg, [k]: e.target.value })} /></label>
+  );
+  return (
+    <section className="card">
+      <h2>Data forwarding</h2>
+      <p className="muted small">Send a copy of every new error event, after scrubbing, to your own webhook, Splunk or an S3-compatible bucket. Up to five per project.</p>
+      <ul className="rows">
+        {list.map((f) => (
+          <li key={f.id} className="row-item wrap">
+            <span className="badge">{f.kind}</span>
+            <span className="mono small grow">{f.config.url || `s3://${f.config.bucket}/${f.config.prefix ?? ""}`}{f.config.index ? ` (index ${f.config.index})` : ""}</span>
+            <span className="muted small">{f.lastError ? <span className="error">{f.lastError}</span> : f.lastSentAt ? <>last sent <TimeAgo iso={f.lastSentAt} /></> : "nothing sent yet"}</span>
+            <button className="ghost small" onClick={() => run(() => api.testForwarder(org, slug, f.id), "Test event delivered.")}>Send test</button>
+            <button className="ghost small" onClick={() => confirm("Stop forwarding to this destination?") && run(() => api.deleteForwarder(org, slug, f.id))}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      <form className="explore-builder" onSubmit={(e) => { e.preventDefault(); run(async () => { await api.createForwarder(org, slug, { kind, config: cfg, secret }); setCfg({}); setSecret(""); }); }}>
+        <label>Destination
+          <select value={kind} onChange={(e) => { setKind(e.target.value); setCfg({}); }}>
+            <option value="webhook">Webhook</option><option value="splunk">Splunk (HTTP Event Collector)</option><option value="s3">Amazon S3 or compatible</option>
+          </select>
+        </label>
+        {kind === "webhook" && field("url", "URL", "https://example.com/errorlens-events", true)}
+        {kind === "splunk" && field("url", "HEC URL", "https://splunk.example.com:8088", true)}
+        {kind === "splunk" && field("index", "Index", "optional")}
+        {kind === "s3" && field("bucket", "Bucket", "my-error-archive", true)}
+        {kind === "s3" && field("region", "Region", "us-east-1")}
+        {kind === "s3" && field("prefix", "Key prefix", "errorlens/")}
+        {kind === "s3" && field("endpoint", "Endpoint", "only for S3-compatible storage")}
+        {kind === "s3" && field("accessKeyId", "Access key ID", "", true)}
+        <label>{kind === "webhook" ? "Signing secret (optional)" : kind === "splunk" ? "HEC token" : "Secret access key"}
+          <input type="password" autoComplete="off" required={kind !== "webhook"} value={secret} onChange={(e) => setSecret(e.target.value)} />
+        </label>
+        <button>Add</button>
+      </form>
+      {msg && <p className="ok-text small">{msg}</p>}
+      {error && <p className="error small">{error}</p>}
     </section>
   );
 }

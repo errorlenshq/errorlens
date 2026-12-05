@@ -457,7 +457,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] Integrations: GitHub and GitLab (repositories, suspect commits, create issue, stack links), Jira,
   Linear (create and link issues; API tokens, encrypted).
 - [x] Per-user notification settings (assigned, comments, regressions by email).
-- [ ] Data forwarding (webhook, S3, Splunk-compatible HEC).
+- [x] Data forwarding (webhook, S3 with SigV4, Splunk-compatible HEC).
 
 ### 16.6 Organization and access
 - [ ] Teams (project access per team), service accounts, org and personal tokens with scopes.

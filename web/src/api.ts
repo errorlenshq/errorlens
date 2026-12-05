@@ -125,6 +125,10 @@ export type MetricAlert = {
 export type Integration = { id: string; kind: string; name: string; config: { repo?: string; baseUrl?: string; projectKey?: string; issueType?: string; teamId?: string } };
 export type IssueLink = { kind: string; externalId: string; url: string; title: string; createdAt: string };
 export type NotificationSettings = { assigned: boolean; comments: boolean; regressions: boolean };
+export type Forwarder = {
+  id: string; kind: "webhook" | "splunk" | "s3"; enabled: boolean; hasSecret: boolean; lastSentAt: string | null; lastError: string;
+  config: { url?: string; index?: string; bucket?: string; region?: string; prefix?: string; endpoint?: string; accessKeyId?: string };
+};
 export type HealthPeriod = "24h" | "7d" | "14d" | "30d" | "90d";
 export type ReleaseHealth = {
   release: string; project: string; period: HealthPeriod; newIssues: number;
@@ -368,6 +372,11 @@ export const api = {
     request<IssueLink>("POST", `/organizations/${org}/issues/${id}/links`, b),
   notificationSettings: (org: string) => request<NotificationSettings>("GET", `/organizations/${org}/notifications`),
   saveNotificationSettings: (org: string, b: NotificationSettings) => request<NotificationSettings>("PUT", `/organizations/${org}/notifications`, b),
+  forwarders: (org: string, p: string) => request<Forwarder[]>("GET", `/organizations/${org}/projects/${p}/forwarders`),
+  createForwarder: (org: string, p: string, b: { kind: string; config: Forwarder["config"]; secret: string }) =>
+    request<Forwarder>("POST", `/organizations/${org}/projects/${p}/forwarders`, b),
+  deleteForwarder: (org: string, p: string, id: string) => request<void>("DELETE", `/organizations/${org}/projects/${p}/forwarders/${id}`),
+  testForwarder: (org: string, p: string, id: string) => request<void>("POST", `/organizations/${org}/projects/${p}/forwarders/${id}/test`),
   channels: (org: string) => request<AlertChannel[]>("GET", `/organizations/${org}/alerts/channels`),
   createChannel: (org: string, b: { kind: string; name: string; url?: string; secret?: string; emails?: string[]; chatId?: string; region?: string }) =>
     request<{ id: string }>("POST", `/organizations/${org}/alerts/channels`, b),

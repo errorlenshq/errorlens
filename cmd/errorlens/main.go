@@ -28,6 +28,7 @@ import (
 	"github.com/errorlenshq/errorlens/internal/config"
 	"github.com/errorlenshq/errorlens/internal/crypto"
 	"github.com/errorlenshq/errorlens/internal/db"
+	"github.com/errorlenshq/errorlens/internal/forward"
 	"github.com/errorlenshq/errorlens/internal/logs"
 	"github.com/errorlenshq/errorlens/internal/notify"
 	"github.com/errorlenshq/errorlens/internal/process"
@@ -338,9 +339,15 @@ func serve(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger, 
 			Sender: &notify.Sender{HTTP: notify.NewHTTPClient(cfg.AllowPrivateWebhooks), Mail: mailer},
 			OrgURL: cfg.OrgURL,
 		}
+		forwarder := &forward.Service{DB: d, Keyring: keyring, HTTP: notify.NewHTTPClient(cfg.AllowPrivateWebhooks), Log: log}
 		worker.Handle(process.JobKind, (&process.Processor{
-			DB: d, OnOutcome: alerts.OnOutcome, Keyring: keyring, SourceMaps: &sourcemap.Resolver{DB: d},
+			DB: d, Keyring: keyring, SourceMaps: &sourcemap.Resolver{DB: d},
+			OnOutcome: func(ctx context.Context, job *process.Job, ev *process.Event, out process.Outcome) {
+				alerts.OnOutcome(ctx, job, ev, out)
+				forwarder.OnOutcome(ctx, job, ev, out)
+			},
 		}).Handle)
+		worker.Handle(forward.JobKind, forwarder.Deliver)
 		worker.Handle(alert.EvaluateJob, alerts.Evaluate)
 		worker.Handle(alert.DeliverJob, alerts.Deliver)
 		registerExtraJobs(worker, d, log, cfg, mailer)
