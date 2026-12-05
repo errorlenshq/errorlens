@@ -46,6 +46,7 @@ type Server struct {
 	keyring      *crypto.Keyring
 	billing      *billing.Stripe
 	oidc         *oidcProvider
+	saml         *samlProvider
 }
 
 // WithKeyring enables reading encrypted event payloads.
@@ -119,6 +120,9 @@ func (s *Server) Handler() http.Handler {
 
 	// Payment provider webhooks authenticate by signature, not session.
 	r.Post("/webhooks/stripe", s.stripeWebhook)
+
+	r.Route("/scim/v2", s.scimRoutes)
+	r.Route("/auth/saml", func(r chi.Router) { s.samlRoutes(r) })
 
 	r.Route("/api/0", func(r chi.Router) {
 		r.Use(limitBody(1<<20, 64<<20))
@@ -289,6 +293,8 @@ func (s *Server) Handler() http.Handler {
 
 				r.Get("/security", s.orgSecurity)
 				r.With(requireRole("owner")).Put("/security", s.updateOrgSecurity)
+				r.With(requireRole("owner")).Post("/scim/token", s.rotateSCIMToken)
+				r.With(requireRole("owner")).Delete("/scim/token", s.rotateSCIMToken)
 				r.With(requireRole("owner")).Get("/billing", s.getBilling)
 				r.With(requireRole("owner")).Post("/billing/checkout", s.billingCheckout)
 				r.With(requireRole("owner")).Post("/billing/portal", s.billingPortal)

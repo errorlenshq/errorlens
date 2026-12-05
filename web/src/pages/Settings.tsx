@@ -336,10 +336,12 @@ function SecuritySection({ org }: { org: string }) {
   const [require2fa, setRequire2fa] = useState<boolean | null>(null);
   const [spike, setSpike] = useState<{ on: boolean; hasQuota: boolean } | null>(null);
   const [teamAccess, setTeamAccess] = useState(false);
+  const [scim, setScim] = useState(false);
+  const [scimToken, setScimToken] = useState<{ token: string; url: string } | null>(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   useEffect(() => {
-    api.orgSecurity(org).then((s) => { setRequire2fa(s.require2fa); setSpike({ on: s.spikeProtection, hasQuota: s.hasQuota }); setTeamAccess(s.teamProjectAccess); })
+    api.orgSecurity(org).then((s) => { setRequire2fa(s.require2fa); setSpike({ on: s.spikeProtection, hasQuota: s.hasQuota }); setTeamAccess(s.teamProjectAccess); setScim(s.scim); })
       .catch((e) => setError(e.message));
   }, [org]);
   const change = async (value: boolean) => {
@@ -387,6 +389,25 @@ function SecuritySection({ org }: { org: string }) {
         Set up teams under Settings → Teams first. Owners and admins always see every project. The database enforces
         this, so issues, events, traces, replays and every other record of other projects stay hidden too.
       </p>
+      <h2>SCIM provisioning</h2>
+      <p className="muted small">
+        Let your identity provider (Okta, Microsoft Entra ID, OneLogin, …) add and remove members. New people get an
+        invitation by email; deactivating someone removes them from the organization. Owners are never removed this way.
+      </p>
+      {scimToken ? (
+        <div className="notice">
+          <p className="small">Base URL <code className="mono">{scimToken.url}</code></p>
+          <p className="small">Token (shown once) <code className="mono">{scimToken.token}</code></p>
+        </div>
+      ) : <p className="small">{scim ? "SCIM is on." : "SCIM is off."}</p>}
+      <button className="ghost small" onClick={async () => {
+        if (scim && !confirm("Make a new SCIM token? The current one stops working.")) return;
+        try { setScimToken(await api.rotateScimToken(org)); setScim(true); } catch (e) { setError((e as Error).message); }
+      }}>{scim ? "New token" : "Turn on SCIM"}</button>
+      {scim && <button className="ghost small" onClick={async () => {
+        if (!confirm("Turn SCIM off? Your identity provider can no longer change members.")) return;
+        try { await api.disableScim(org); setScim(false); setScimToken(null); } catch (e) { setError((e as Error).message); }
+      }}>Turn off</button>}
       {spike?.hasQuota && (
         <>
           <h2>Spike protection</h2>

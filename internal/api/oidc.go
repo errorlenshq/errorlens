@@ -108,7 +108,9 @@ func (s *Server) authConfig(w http.ResponseWriter, _ *http.Request) {
 	resp := map[string]any{"signupEnabled": s.cfg.SignupEnabled, "emailEnabled": s.mailer != nil, "sso": nil,
 		"tenantDomain": s.cfg.TenantDomain, "publicUrl": s.cfg.PublicURL.String()}
 	if s.oidc != nil {
-		resp["sso"] = map[string]string{"name": s.oidc.cfg.Name}
+		resp["sso"] = map[string]string{"name": s.oidc.cfg.Name, "url": "/api/0/auth/oidc/start"}
+	} else if s.saml != nil {
+		resp["sso"] = map[string]string{"name": s.saml.cfg.Name, "url": "/auth/saml/start"}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -193,7 +195,9 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		s.oidcFail(w, r, "Your identity provider did not supply a verified email address.")
 		return
 	}
-	userID, err := s.oidcUser(ctx, idt.Subject, email, claims.Name, clientIP(r))
+	cfg := s.oidc.cfg
+	userID, err := s.ssoUser(ctx, ssoIdentity{subject: idt.Subject, email: email, name: claims.Name, ip: clientIP(r),
+		autoJoinOrg: cfg.AutoJoinOrg, allowedDomains: cfg.AllowedDomains, defaultRole: cfg.DefaultRole})
 	if err != nil {
 		var he *httpError
 		if errors.As(err, &he) {
@@ -211,8 +215,17 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
-// oidcUser finds or provisions the account for an SSO identity.
-func (s *Server) oidcUser(ctx context.Context, subject, email, name, ip string) (uuid.UUID, error) {
+// ssoIdentity is a signed-in identity from OIDC or SAML, with the provisioning rules of its provider.
+type ssoIdentity struct {
+	subject, email, name, ip string
+	autoJoinOrg              string
+	allowedDomains           []string
+	defaultRole              string
+}
+
+// ssoUser finds or provisions the account for an SSO identity.
+func (s *Server) ssoUser(ctx context.Context, in ssoIdentity) (uuid.UUID, error) {
+	subject, email, name, ip := in.subject, in.email, in.name, in.ip
 	var id uuid.UUID
 	err := s.db.System(ctx, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT id FROM users WHERE oidc_subject = $1`, subject).Scan(&id)
@@ -231,13 +244,12 @@ func (s *Server) oidcUser(ctx context.Context, subject, email, name, ip string) 
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		cfg := s.oidc.cfg
 		domain := email[strings.LastIndexByte(email, '@')+1:]
-		if cfg.AutoJoinOrg == "" || (len(cfg.AllowedDomains) > 0 && !slices.Contains(cfg.AllowedDomains, domain)) {
+		if in.autoJoinOrg == "" || (len(in.allowedDomains) > 0 && !slices.Contains(in.allowedDomains, domain)) {
 			return &httpError{http.StatusForbidden, "No ErrorLens account exists for " + email + ". Ask an administrator for an invitation."}
 		}
 		var orgID uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT id FROM organizations WHERE slug = $1`, cfg.AutoJoinOrg).Scan(&orgID); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id FROM organizations WHERE slug = $1`, in.autoJoinOrg).Scan(&orgID); err != nil {
 			return err
 		}
 		// Unusable random password: SSO-only accounts can't log in with a password
@@ -255,7 +267,7 @@ func (s *Server) oidcUser(ctx context.Context, subject, email, name, ip string) 
 		if err := db.ApplyScope(ctx, tx, db.Scope{OrgID: orgID, UserID: id}); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)`, orgID, id, cfg.DefaultRole); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)`, orgID, id, in.defaultRole); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: orgID, ActorID: id, Action: "member.sso_join", Target: email, IP: ip})

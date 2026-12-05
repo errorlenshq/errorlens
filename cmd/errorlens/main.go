@@ -368,7 +368,7 @@ func serve(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger, 
 	}
 
 	meter := usage.NewMeter(d, log)
-	srvAPI := api.New(cfg, d, log, web.FS()).WithKeyring(keyring).WithBilling(stripe).WithOIDC(oidcCfg).WithMailer(mailer)
+	srvAPI := api.New(cfg, d, log, web.FS()).WithKeyring(keyring).WithBilling(stripe).WithOIDC(oidcCfg).WithSAML(api.SAMLFromEnv(nil)).WithMailer(mailer)
 	srvAPI.Ingest().Meter = meter
 	registerExtraIngest(srvAPI, d, log, cfg)
 	bg(meter.Run)

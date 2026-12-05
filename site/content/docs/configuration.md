@@ -75,6 +75,32 @@ See [Email](/docs/email/) for a ready-to-copy setup per provider and how to send
 
 Register `<ERRORLENS_PUBLIC_URL>/api/0/auth/oidc/callback` as the redirect URL with your provider.
 
+## Single sign-on (SAML 2.0)
+
+Use SAML instead when your identity provider prefers it (Okta, Microsoft Entra ID, Google Workspace, OneLogin, ADFS, Keycloak). When both are set, OpenID Connect is used.
+
+| Variable | Description |
+|---|---|
+| `ERRORLENS_SAML_IDP_METADATA_URL` | Your identity provider's metadata URL (https) |
+| `ERRORLENS_SAML_IDP_METADATA_FILE` | Or a file holding that metadata |
+| `ERRORLENS_SAML_NAME` | Button label on the sign-in page, e.g. `Okta` |
+| `ERRORLENS_SAML_AUTO_JOIN_ORG` | Organization slug that new SSO users join automatically |
+| `ERRORLENS_SAML_DEFAULT_ROLE` | Role they get there, e.g. `member` |
+| `ERRORLENS_SAML_ALLOWED_DOMAINS` | Comma-separated email domains allowed to auto-join |
+| `ERRORLENS_SAML_SP_CERT_FILE`, `ERRORLENS_SAML_SP_KEY_FILE` | Optional certificate and key, to sign requests and accept encrypted assertions |
+
+In your identity provider, create a SAML app with:
+
+- **ACS (reply) URL:** `<ERRORLENS_PUBLIC_URL>/auth/saml/acs`
+- **Entity ID (audience):** `<ERRORLENS_PUBLIC_URL>/auth/saml/metadata` (that URL also serves the full service-provider metadata)
+- An `email` attribute (or an email-address NameID).
+
+Assertions must be signed by the identity provider. Only sign-ins started from the ErrorLens sign-in page are accepted; unsolicited (IdP-initiated) responses are refused because they can be replayed. The identity provider's metadata is refreshed daily, so certificate rotations are picked up.
+
+## SCIM provisioning
+
+Each organization's owner can turn on SCIM under **Settings → Security** and give the base URL and token to the identity provider. It can then create, update, deactivate and delete users (`/scim/v2/Users`). New people are invited by email (they accept, then sign in with SSO); deactivating or deleting someone removes their membership and pending invitations. Owners are never removed through SCIM. Groups are not synced; use [teams](/docs/members-roles/) for project access.
+
 ## Hosted mode
 
 For running ErrorLens as a service for other people. See [Hosted mode](/docs/hosted-mode/).

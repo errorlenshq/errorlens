@@ -111,17 +111,18 @@ func (s *Server) revokeOtherSessionsHandler(w http.ResponseWriter, r *http.Reque
 // orgSecurity shows the organization's security and protection settings.
 func (s *Server) orgSecurity(w http.ResponseWriter, r *http.Request) {
 	o := orgFrom(r.Context())
-	var spike bool
+	var spike, scim bool
 	var quota *int64
 	err := s.db.InScope(r.Context(), scope(r), func(tx pgx.Tx) error {
-		return tx.QueryRow(r.Context(), `SELECT spike_protection, monthly_event_quota FROM organizations WHERE id = $1`, o.ID).Scan(&spike, &quota)
+		return tx.QueryRow(r.Context(), `SELECT spike_protection, monthly_event_quota, scim_token_hash IS NOT NULL FROM organizations WHERE id = $1`,
+			o.ID).Scan(&spike, &quota, &scim)
 	})
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"require2fa": o.Require2FA, "spikeProtection": spike, "hasQuota": quota != nil,
-		"teamProjectAccess": o.TeamAccess})
+		"teamProjectAccess": o.TeamAccess, "scim": scim})
 }
 
 // updateOrgSecurity lets an owner require two-factor authentication for every member. The owner must use

@@ -79,7 +79,7 @@ export function LoginPage({ onDone, Brand }: Props) {
         {ssoError && <p className="error">{ssoError}</p>}
         {cfg?.sso && (
           <>
-            <a className="button-link" href="/api/0/auth/oidc/start">Continue with {cfg.sso.name}</a>
+            <a className="button-link" href={cfg.sso.url}>Continue with {cfg.sso.name}</a>
             <div className="divider"><span>or</span></div>
           </>
         )}

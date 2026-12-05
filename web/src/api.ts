@@ -146,7 +146,7 @@ export type APIToken = {
   scopes: string[] | null; expiresAt: string | null;
 };
 
-export type AuthConfig = { tenantDomain?: string; publicUrl?: string; signupEnabled: boolean; emailEnabled: boolean; sso: { name: string } | null };
+export type AuthConfig = { tenantDomain?: string; publicUrl?: string; signupEnabled: boolean; emailEnabled: boolean; sso: { name: string; url: string } | null };
 export type BillingInfo = {
   plan: string; quota: number | null; used: number; dropped: number; status: string; hasCustomer: boolean;
   billingEnabled: boolean; plans?: { id: string; label: string; quota: number }[];
@@ -253,7 +253,7 @@ export const api = {
   changePassword: (currentPassword: string, newPassword: string) => request<void>("POST", "/auth/password", { currentPassword, newPassword }),
   mfaStatus: () => request<{ enabled: boolean; recoveryCodesLeft: number }>("GET", "/auth/mfa"),
   sessions: () => request<Session[]>("GET", "/auth/sessions"),
-  orgSecurity: (org: string) => request<{ require2fa: boolean; spikeProtection: boolean; hasQuota: boolean; teamProjectAccess: boolean }>("GET", `/organizations/${org}/security`),
+  orgSecurity: (org: string) => request<{ require2fa: boolean; spikeProtection: boolean; hasQuota: boolean; teamProjectAccess: boolean; scim: boolean }>("GET", `/organizations/${org}/security`),
   updateOrgSecurity: (org: string, change: { require2fa?: boolean; spikeProtection?: boolean; teamProjectAccess?: boolean }) =>
     request<{ require2fa: boolean; spikeProtection: boolean; teamProjectAccess: boolean }>("PUT", `/organizations/${org}/security`, change),
   revokeSession: (id: string) => request<void>("DELETE", `/auth/sessions/${id}`),
@@ -373,6 +373,8 @@ export const api = {
     request<IssueLink>("POST", `/organizations/${org}/issues/${id}/links`, b),
   notificationSettings: (org: string) => request<NotificationSettings>("GET", `/organizations/${org}/notifications`),
   saveNotificationSettings: (org: string, b: NotificationSettings) => request<NotificationSettings>("PUT", `/organizations/${org}/notifications`, b),
+  rotateScimToken: (org: string) => request<{ token: string; url: string }>("POST", `/organizations/${org}/scim/token`, {}),
+  disableScim: (org: string) => request<void>("DELETE", `/organizations/${org}/scim/token`),
   teams: (org: string) => request<Team[]>("GET", `/organizations/${org}/teams`),
   saveTeam: (org: string, id: string | null, b: { name: string; members: string[]; projects: string[] }) =>
     request<{ id: string }>(id ? "PUT" : "POST", `/organizations/${org}/teams${id ? "/" + id : ""}`, b),
