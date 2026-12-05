@@ -77,7 +77,7 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
         name: ps.name, platform: ps.platform, retentionDays: ps.retentionDays, scrubDefaults: ps.scrubDefaults,
         scrubIp: ps.scrubIp, sensitiveFields: list(sensitive), safeFields: list(safe),
         filters: { ...ps.filters, errorMessages: lines(filterMessages), releases: lines(filterReleases) },
-        storeAttachments: ps.storeAttachments, detectPerformanceIssues: ps.detectPerformanceIssues,
+        storeAttachments: ps.storeAttachments, storeReplays: ps.storeReplays, detectPerformanceIssues: ps.detectPerformanceIssues,
       });
       setMsg("Saved.");
     } catch (err) { setError((err as Error).message); }
@@ -120,6 +120,10 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
         <label className="inline">
           <input type="checkbox" checked={ps.storeAttachments} onChange={(e) => setPs({ ...ps, storeAttachments: e.target.checked })} />
           Store files the SDK attaches to errors (log files, screenshots). Files can&apos;t be scrubbed, so turn this off if they may hold personal data.
+        </label>
+        <label className="inline">
+          <input type="checkbox" checked={ps.storeReplays} onChange={(e) => setPs({ ...ps, storeReplays: e.target.checked })} />
+          Store session replays. The browser SDK masks text and inputs before recording, but a recording is a copy of what the visitor saw.
         </label>
 
         <h2>Performance issues</h2>

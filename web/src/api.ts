@@ -78,6 +78,7 @@ export type ProjectSettings = {
   filters: InboundFilters;
   keys: ProjectKey[];
   storeAttachments: boolean;
+  storeReplays: boolean;
   detectPerformanceIssues: boolean;
 };
 export type AlertChannel = { id: string; kind: "email" | "slack" | "discord" | "webhook"; name: string; target: string; hasSecret: boolean; enabled: boolean; createdAt: string };
@@ -245,6 +246,12 @@ export const api = {
   metrics: (org: string, project?: string) => request<MetricName[]>("GET", `/organizations/${org}/metrics${qs({ project })}`),
   metricQuery: (org: string, p: { name: string; agg?: string; groupBy?: string; filter?: string; project?: string; period?: string }) =>
     request<MetricResult>("GET", `/organizations/${org}/metrics/query${qs(p)}`),
+  replays: (org: string, p: { project?: string; query?: string; errors?: string; period?: string; offset?: number }) =>
+    request<Replay[]>("GET", `/organizations/${org}/replays${qs(p)}`),
+  replay: (org: string, id: string) => request<Replay>("GET", `/organizations/${org}/replays/${id}`),
+  replayErrors: (org: string, id: string) =>
+    request<{ eventId: string; issueId: number; title: string; level: string; timestamp: string }[]>("GET", `/organizations/${org}/replays/${id}/errors`),
+  replayRecording: (org: string, id: string) => request<unknown[]>("GET", `/organizations/${org}/replays/${id}/recording`),
   monitors: (org: string) => request<Monitor[]>("GET", `/organizations/${org}/monitors`),
   monitor: (org: string, id: string, before?: string) =>
     request<{ monitor: Monitor; checkins: CheckIn[] }>("GET", `/organizations/${org}/monitors/${id}${qs({ before })}`),
@@ -368,4 +375,10 @@ export interface MetricName { project: string; name: string; type: "c" | "g" | "
 export interface MetricResult {
   unit: string; type: string; tagKeys: string[];
   series: { group: string; value: number | null; points: { time: string; value: number | null }[] }[];
+}
+
+export interface Replay {
+  id: string; project: string; startedAt: string; finishedAt: string; durationMs: number; segments: number; bytes: number;
+  urls: string[]; errorIds: string[]; traceIds: string[]; release: string; environment: string;
+  userId: string; userEmail: string; userIp: string; browser: string; os: string; device: string; type: string;
 }

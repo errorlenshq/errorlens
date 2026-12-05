@@ -171,6 +171,10 @@ func Once(ctx context.Context, d *db.DB, now time.Time) error {
 			WHERE m.project_id = p.id AND m.hour < $1::timestamptz - make_interval(days => p.retention_days)`,
 			`DELETE FROM metric_daily_hist m USING projects p
 			WHERE m.project_id = p.id AND m.day < ($1::timestamptz - make_interval(days => p.retention_days))::date`,
+			`DELETE FROM replay_segments x USING projects p
+			WHERE x.project_id = p.id AND x.received_at < $1::timestamptz - make_interval(days => LEAST(p.retention_days, 90))`,
+			`DELETE FROM replays x USING projects p
+			WHERE x.project_id = p.id AND x.finished_at < $1::timestamptz - make_interval(days => LEAST(p.retention_days, 90))`,
 			`DELETE FROM metric_names m USING projects p
 			WHERE m.project_id = p.id AND m.last_seen < $1::timestamptz - make_interval(days => p.retention_days)`,
 		} {

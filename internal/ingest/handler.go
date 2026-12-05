@@ -57,6 +57,7 @@ type Handler struct {
 	// Sessions have their own, larger allowance: one arrives with every app start or page load.
 	sessionLimiter *auth.Limiter
 	metricLimiter  *auth.Limiter
+	replayLimiter  *auth.Limiter
 
 	mu        sync.Mutex
 	cache     map[string]cachedKey // public key -> project
@@ -87,6 +88,7 @@ type projectKey struct {
 	RateWindow int
 
 	StoreAttachments bool
+	StoreReplays     bool
 }
 
 type cachedKey struct {
@@ -103,6 +105,7 @@ func NewHandler(d *db.DB, log *slog.Logger) *Handler {
 		limiter:        auth.NewLimiter(10*time.Millisecond, 1000),
 		sessionLimiter: auth.NewLimiter(2*time.Millisecond, 10000),
 		metricLimiter:  auth.NewLimiter(5*time.Millisecond, 2000),
+		replayLimiter:  auth.NewLimiter(20*time.Millisecond, 500),
 		cache:          map[string]cachedKey{},
 	}
 }
@@ -195,6 +198,8 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 	var transactions []perf.Transaction
 	var sessions []*sessionCounts
 	var points []custommetrics.Point
+	var replayEvent *replayEvent
+	var recordings []*replaySegment
 	now := time.Now().UTC()
 	for _, it := range env.Items {
 		switch it.Type {
@@ -264,6 +269,15 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			for _, c := range parseSessionAggregates(it.Payload, now) {
 				sessions = append(sessions, &c)
 			}
+		case "replay_event", "replay_recording":
+			if !key.StoreReplays || !h.replayLimiter.Allow(key.ProjectID.String()) {
+				continue
+			}
+			if it.Type == "replay_event" {
+				replayEvent = parseReplayEvent(it.Payload, now)
+			} else if seg := parseReplayRecording(it.Payload); seg != nil {
+				recordings = append(recordings, seg)
+			}
 		case "statsd", "metric_buckets":
 			if it.Type == "statsd" && len(points) < 5000 && h.metricLimiter.Allow(key.ProjectID.String()) {
 				points = append(points, custommetrics.ParseStatsd(it.Payload, now, scrub.New(key.Scrub))...)
@@ -289,6 +303,12 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			h.Log.Error("ingest: store sessions", "err", err)
 		} else {
 			countSessions(len(sessions))
+		}
+	}
+	// replays are kept even when the envelope's events are over a limit (they have their own)
+	if replayEvent != nil || len(recordings) > 0 {
+		if err := h.saveReplay(r.Context(), key, replayEvent, recordings); err != nil {
+			h.Log.Error("ingest: store replay", "err", err)
 		}
 	}
 	// metrics, like sessions, are kept even when the envelope's events are over a limit
@@ -576,11 +596,11 @@ func (h *Handler) lookup(ctx context.Context, public string) (*projectKey, error
 		return tx.QueryRow(ctx, `
 			SELECT k.id, p.org_id, p.id, p.seq, p.scrub_defaults, p.scrub_ip, p.sensitive_fields, p.safe_fields,
 			       p.filter_browser_extensions, p.filter_localhost, p.filter_web_crawlers, p.filter_error_messages, p.filter_releases,
-			       k.rate_limit_count, k.rate_limit_window, p.store_attachments
+			       k.rate_limit_count, k.rate_limit_window, p.store_attachments, p.store_replays
 			FROM project_keys k JOIN projects p ON p.id = k.project_id
 			WHERE k.public_key = $1 AND k.is_active`, public,
 		).Scan(&k.KeyID, &k.OrgID, &k.ProjectID, &k.ProjectSeq, &k.Scrub.Defaults, &ipMode, &k.Scrub.SensitiveFields, &k.Scrub.SafeFields,
-			&fExt, &fLocal, &fCrawl, &fMsgs, &fRels, &rateCount, &rateWindow, &k.StoreAttachments)
+			&fExt, &fLocal, &fCrawl, &fMsgs, &fRels, &rateCount, &rateWindow, &k.StoreAttachments, &k.StoreReplays)
 	})
 	var result *projectKey
 	switch {

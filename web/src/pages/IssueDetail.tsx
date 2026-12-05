@@ -74,6 +74,7 @@ export function IssueDetailPage({ org, id, role, me }: { org: string; id: number
                   <strong>Event</strong> <span className="mono muted">{event.id.slice(0, 12)}</span>
                   <span className="muted"> · <TimeAgo iso={event.timestamp} /></span>
                   {event.tags.trace_id && <> · <a className="link" {...linkProps(`${base(org)}/traces/${event.tags.trace_id}`)}>View trace</a></>}
+                  {replayOf(event.payload) && <> · <a className="link" {...linkProps(`${base(org)}/replays/${replayOf(event.payload)}`)}>Watch replay</a></>}
                   {event.scrubbed > 0 && (
                     <span className="badge ok" title="Values removed before storage">🔒 {event.scrubbed} values filtered</span>
                   )}
@@ -366,4 +367,10 @@ function Attachments({ org, list }: { org: string; list: Attachment[] }) {
       {error && <p className="error small">{error}</p>}
     </section>
   );
+}
+
+/** The replay an event happened in (the browser SDK sets contexts.replay.replay_id), if any. */
+function replayOf(payload: unknown): string {
+  const id = (payload as { contexts?: { replay?: { replay_id?: unknown } } } | undefined)?.contexts?.replay?.replay_id;
+  return typeof id === "string" && /^[0-9a-f]{32}$/.test(id) ? id : "";
 }

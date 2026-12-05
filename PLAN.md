@@ -16,7 +16,7 @@ Status: v1.0 · 2026-11-26 — **Phases 0–3 done, live at errorlens.io**; Phas
 5. **Clean-room implementation.** No code copied from any proprietary or source-available product. Only the public wire protocol (documented by the open-source SDKs) is implemented.
 
 ### Non-goals for v1
-Session replay, profiling, full APM/tracing UI, native crash (minidump) symbolication, mobile dSYM/ProGuard. These come later or never.
+Session replay, profiling, full APM/tracing UI, native crash (minidump) symbolication, mobile dSYM/ProGuard. (Session replay and the tracing UI were added later, in phase 16.)
 
 ---
 
@@ -441,7 +441,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
   large payloads, render-blocking assets. (Database spans in our own SDKs are SDK work.)
 - [x] Insights views: database queries, outgoing HTTP, caches, queues, LLM/AI calls (tokens, cost, latency). (Cost as reported by the SDK.)
 - [x] Custom metrics (counters, gauges, distributions) with tags, in both SDKs. (Alerting on them comes with metric alerts in 16.5.)
-- [ ] Session replay (rrweb-based, privacy masking on by default) linked from errors.
+- [x] Session replay (rrweb-based, privacy masking on by default) linked from errors.
 - [ ] Profiling (sampling profiles from SDKs), flame graphs, linked to slow transactions.
 - [ ] Deploy and commit tracking; suspect commits; source-code links from stack frames.
 - [x] CSP violation reports as events (report-uri and Reporting API), extension noise dropped.

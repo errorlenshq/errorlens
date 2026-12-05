@@ -31,6 +31,7 @@ type ProjectSettings struct {
 	Keys            []ProjectKey `json:"keys"`
 
 	StoreAttachments bool `json:"storeAttachments"`
+	StoreReplays     bool `json:"storeReplays"`
 	// DetectPerformanceIssues turns transactions' N+1 queries, slow queries … into issues.
 	DetectPerformanceIssues bool `json:"detectPerformanceIssues"`
 }
@@ -67,11 +68,11 @@ func (s *Server) getProjectSettings(w http.ResponseWriter, r *http.Request) {
 		if err := tx.QueryRow(r.Context(), `
 			SELECT id, name, slug, platform, retention_days, scrub_defaults, scrub_ip, sensitive_fields, safe_fields, seq,
 			       filter_browser_extensions, filter_localhost, filter_web_crawlers, filter_error_messages, filter_releases,
-			       store_attachments, detect_performance_issues
+			       store_attachments, store_replays, detect_performance_issues
 			FROM projects WHERE slug = $1`, chi.URLParam(r, "project"),
 		).Scan(&ps.ID, &ps.Name, &ps.Slug, &ps.Platform, &ps.RetentionDays, &ps.ScrubDefaults, &ps.ScrubIP,
 			&ps.SensitiveFields, &ps.SafeFields, &seq, &ps.Filters.BrowserExtensions, &ps.Filters.Localhost,
-			&ps.Filters.WebCrawlers, &ps.Filters.ErrorMessages, &ps.Filters.Releases, &ps.StoreAttachments, &ps.DetectPerformanceIssues); err != nil {
+			&ps.Filters.WebCrawlers, &ps.Filters.ErrorMessages, &ps.Filters.Releases, &ps.StoreAttachments, &ps.StoreReplays, &ps.DetectPerformanceIssues); err != nil {
 			return err
 		}
 		rows, err := tx.Query(r.Context(), `SELECT id, label, public_key, is_active, created_at, rate_limit_count, rate_limit_window
@@ -120,6 +121,7 @@ type projectSettingsRequest struct {
 	Filters         *Filters `json:"filters"` // omitted: unchanged
 
 	StoreAttachments        *bool `json:"storeAttachments"` // omitted: unchanged
+	StoreReplays            *bool `json:"storeReplays"`
 	DetectPerformanceIssues *bool `json:"detectPerformanceIssues"`
 }
 
@@ -189,6 +191,12 @@ func (s *Server) updateProjectSettings(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		if req.StoreReplays != nil {
+			if _, err := tx.Exec(ctx, `UPDATE projects SET store_replays = $2 WHERE slug = $1`,
+				chi.URLParam(r, "project"), *req.StoreReplays); err != nil {
+				return err
+			}
+		}
 		if req.DetectPerformanceIssues != nil {
 			if _, err := tx.Exec(ctx, `UPDATE projects SET detect_performance_issues = $2 WHERE slug = $1`,
 				chi.URLParam(r, "project"), *req.DetectPerformanceIssues); err != nil {
@@ -205,7 +213,7 @@ func (s *Server) updateProjectSettings(w http.ResponseWriter, r *http.Request) {
 		return audit.Record(ctx, tx, audit.Entry{OrgID: orgFrom(ctx).ID, ActorID: userFrom(ctx).ID,
 			Action: "project.update", Target: chi.URLParam(r, "project"), IP: clientIP(r),
 			Data: map[string]any{"scrubDefaults": req.ScrubDefaults, "scrubIp": req.ScrubIP, "retentionDays": req.RetentionDays, "filters": req.Filters,
-				"storeAttachments": req.StoreAttachments, "detectPerformanceIssues": req.DetectPerformanceIssues}})
+				"storeAttachments": req.StoreAttachments, "storeReplays": req.StoreReplays, "detectPerformanceIssues": req.DetectPerformanceIssues}})
 	})
 	s.ingestKeysChanged() // ingest caches scrubbing and filter settings with the key
 	s.finish(w, r, err, map[string]bool{"ok": true})

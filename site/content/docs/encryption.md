@@ -16,6 +16,7 @@ ErrorLens can encrypt the full payload of every stored event — stack traces, v
 
 - Each organization has its own data key. Data keys are themselves encrypted with a master key that is kept outside the database.
 - Each event is bound to its own ID, so an encrypted payload can't be copied onto another event.
+- [Attachments](/docs/attachments/) and [session replay](/docs/session-replay/) recordings are encrypted the same way.
 - Someone who obtains a database backup without the master key can see issue titles and counts, but not the contents of events.
 
 **On errorlens.io, encryption at rest is always on.**
