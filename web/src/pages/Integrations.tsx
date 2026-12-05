@@ -107,3 +107,65 @@ export function IssueLinks({ org, issueId, canEdit }: { org: string; issueId: nu
     </section>
   );
 }
+
+/** Settings for opt-in fix suggestions with the organization's own model. */
+export function AISettingsSection({ org }: { org: string }) {
+  const [cfg, setCfg] = useState<{ enabled: boolean; baseUrl: string; model: string; hasKey: boolean } | null>(null);
+  const [key, setKey] = useState("");
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => { api.aiSettings(org).then(setCfg).catch((e) => setError(e.message)); }, [org]);
+  if (!cfg) return error ? <p className="error">{error}</p> : null;
+  const save = async (e: FormEvent) => {
+    e.preventDefault(); setError(""); setMsg("");
+    try {
+      await api.saveAISettings(org, { enabled: cfg.enabled, baseUrl: cfg.baseUrl, model: cfg.model, ...(key ? { apiKey: key } : {}) });
+      setKey(""); setCfg(await api.aiSettings(org)); setMsg("Saved.");
+    } catch (err) { setError((err as Error).message); }
+  };
+  return (
+    <section className="card">
+      <h2>Fix suggestions</h2>
+      <p className="muted small">
+        Off unless you turn it on. When someone asks for a suggestion on an issue, its error message and stack trace (with source lines,
+        after scrubbing) go to your own model through any OpenAI-compatible chat completions API: a hosted provider with your key, or a
+        local model on a self-hosted server. Users, request data, breadcrumbs and tags are never sent, and nothing is sent automatically.
+      </p>
+      <form onSubmit={save}>
+        <label className="inline"><input type="checkbox" checked={cfg.enabled} onChange={(e) => setCfg({ ...cfg, enabled: e.target.checked })} />Turn on fix suggestions</label>
+        <label>API base URL<input className="mono" placeholder="https://api.example.com/v1" value={cfg.baseUrl} onChange={(e) => setCfg({ ...cfg, baseUrl: e.target.value })} /></label>
+        <label>Model<input className="mono" placeholder="the model's name at that API" value={cfg.model} onChange={(e) => setCfg({ ...cfg, model: e.target.value })} /></label>
+        <label>API key {cfg.hasKey && <span className="muted small">(saved; leave empty to keep it)</span>}
+          <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+        </label>
+        <button>Save</button>
+        {cfg.hasKey && <> <button type="button" className="ghost" onClick={async () => {
+          try { await api.saveAISettings(org, { enabled: cfg.enabled, baseUrl: cfg.baseUrl, model: cfg.model, clearKey: true }); setCfg({ ...cfg, hasKey: false }); } catch (e) { setError((e as Error).message); }
+        }}>Remove key</button></>}
+      </form>
+      {msg && <p className="ok-text small">{msg}</p>}
+      {error && <p className="error small">{error}</p>}
+    </section>
+  );
+}
+
+/** On an issue: ask the organization's model for a likely root cause and fix. */
+export function FixSuggestion({ org, issueId }: { org: string; issueId: number }) {
+  const [state, setState] = useState<{ busy: boolean; text: string; model: string; error: string }>({ busy: false, text: "", model: "", error: "" });
+  const ask = async () => {
+    setState({ busy: true, text: "", model: "", error: "" });
+    try { const r = await api.suggestFix(org, issueId); setState({ busy: false, text: r.suggestion, model: r.model, error: "" }); }
+    catch (e) { setState({ busy: false, text: "", model: "", error: (e as Error).message }); }
+  };
+  return (
+    <section className="card">
+      <h2>Fix suggestion</h2>
+      {!state.text && <button className="ghost small" disabled={state.busy} onClick={ask}>{state.busy ? "Thinking…" : "Suggest a fix"}</button>}
+      {state.text && <>
+        <div className="small" style={{ whiteSpace: "pre-wrap" }}>{state.text}</div>
+        <p className="muted small">From {state.model}. Check it before you rely on it. <button className="ghost small" onClick={ask}>Ask again</button></p>
+      </>}
+      {state.error && <p className="error small">{state.error}</p>}
+    </section>
+  );
+}

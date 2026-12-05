@@ -389,6 +389,10 @@ export const api = {
   saveStatusPage: (org: string, id: string | null, b: Omit<StatusPage, "id" | "url">) =>
     request<{ id: string }>(id ? "PUT" : "POST", `/organizations/${org}/status-pages${id ? "/" + id : ""}`, b),
   deleteStatusPage: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/status-pages/${id}`),
+  aiSettings: (org: string) => request<{ enabled: boolean; baseUrl: string; model: string; hasKey: boolean }>("GET", `/organizations/${org}/ai`),
+  saveAISettings: (org: string, b: { enabled: boolean; baseUrl: string; model: string; apiKey?: string; clearKey?: boolean }) =>
+    request<void>("PUT", `/organizations/${org}/ai`, b),
+  suggestFix: (org: string, issueId: number) => request<{ suggestion: string; model: string }>("POST", `/organizations/${org}/issues/${issueId}/suggest-fix`, {}),
   teams: (org: string) => request<Team[]>("GET", `/organizations/${org}/teams`),
   saveTeam: (org: string, id: string | null, b: { name: string; members: string[]; projects: string[] }) =>
     request<{ id: string }>(id ? "PUT" : "POST", `/organizations/${org}/teams${id ? "/" + id : ""}`, b),

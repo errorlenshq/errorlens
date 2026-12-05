@@ -6,7 +6,7 @@ import { TimeAgo } from "../ui";
 import { TokensSection } from "./Tokens";
 import { BillingSection } from "./Billing";
 import { StatsSection } from "./Stats";
-import { IntegrationsSection } from "./Integrations";
+import { AISettingsSection, IntegrationsSection } from "./Integrations";
 
 const PLATFORMS = ["javascript", "node", "python", "go", "java", "php", "ruby", "dotnet", "rust", "react-native", "flutter", "android", "apple", "other"];
 
@@ -22,7 +22,7 @@ export function SettingsPage({ org, tab, project }: { org: Organization; tab: st
         ))}
       </div>
       {tab === "projects" ? (project ? <ProjectSettingsForm org={org.slug} slug={project} /> : <ProjectPicker org={org.slug} />) :
-        tab === "audit" ? <AuditLog org={org.slug} /> : tab === "stats" ? <StatsSection org={org.slug} /> : tab === "integrations" ? <IntegrationsSection org={org.slug} /> : tab === "tokens" ? <TokensSection org={org.slug} /> : tab === "billing" ? <BillingSection org={org.slug} /> : tab === "security" ? <SecuritySection org={org.slug} /> : tab === "teams" ? <TeamsSection org={org.slug} isAdmin={isAdmin} /> : <Members org={org} />}
+        tab === "audit" ? <AuditLog org={org.slug} /> : tab === "stats" ? <StatsSection org={org.slug} /> : tab === "integrations" ? <><IntegrationsSection org={org.slug} /><AISettingsSection org={org.slug} /></> : tab === "tokens" ? <TokensSection org={org.slug} /> : tab === "billing" ? <BillingSection org={org.slug} /> : tab === "security" ? <SecuritySection org={org.slug} /> : tab === "teams" ? <TeamsSection org={org.slug} isAdmin={isAdmin} /> : <Members org={org} />}
     </>
   );
 }
