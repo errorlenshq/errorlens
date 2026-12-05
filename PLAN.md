@@ -467,6 +467,6 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 ### 16.7 Beyond (extras)
 - [ ] Opt-in root-cause and fix suggestions with the customer's own model key or a local model; never on
   by default, never trained on customer data.
-- [ ] Error budgets / SLOs from issues and transactions.
-- [ ] Public status page from uptime monitors.
+- [x] Error budgets / SLOs from transactions (availability and latency, burn rates).
+- [x] Public status page from uptime monitors (HTML and JSON, monitored URLs kept private).
 - [ ] Mobile/native: ProGuard and dSYM symbolication, minidumps.

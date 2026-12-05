@@ -29,7 +29,7 @@ Owners can require two-factor authentication for everyone under **Settings → S
 
 ## Single sign-on
 
-Self-hosted servers can let people sign in with any OpenID Connect provider — Google Workspace, Microsoft Entra ID, Okta, Keycloak, Authentik and others — and can add people from allowed email domains to an organization automatically on their first sign-in. See the `ERRORLENS_OIDC_*` settings in [Configuration](/docs/configuration/).
+Self-hosted servers can let people sign in with any OpenID Connect provider — Google Workspace, Microsoft Entra ID, Okta, Keycloak, Authentik and others — and can add people from allowed email domains to an organization automatically on their first sign-in. SAML 2.0 works too, and each organization can let its identity provider add and remove members with SCIM. See the `ERRORLENS_OIDC_*` and `ERRORLENS_SAML_*` settings in [Configuration](/docs/configuration/).
 
 ## Sessions
 

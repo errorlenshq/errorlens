@@ -8,6 +8,7 @@ import { AlertsPage } from "./pages/Alerts";
 import { LogsPage } from "./pages/Logs";
 import { MetricsPage } from "./pages/Metrics";
 import { DashboardPage, DashboardsPage, ExplorePage } from "./pages/Dashboards";
+import { SLOsSection, StatusPagesSection } from "./pages/Objectives";
 import { ReleaseDetailPage, ReleasesPage } from "./pages/Releases";
 import { InvitePage } from "./pages/Invite";
 import { SettingsPage } from "./pages/Settings";
@@ -230,11 +231,11 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
   } else if (section === "admin" && session.user.isSuperuser) {
     page = <AdminPage />;
   } else if (section === "performance") {
-    page = <PerformancePage org={org.slug} search={pageSearch} />;
+    page = <><PerformancePage org={org.slug} search={pageSearch} /><SLOsSection org={org.slug} canEdit={org.role !== "viewer"} /></>;
   } else if (section === "traces" && rest[1]) {
     page = <TracePage org={org.slug} traceId={rest[1]} />;
   } else if (section === "monitors") {
-    page = rest[1] ? <MonitorDetailPage org={org.slug} id={rest[1]} role={org.role} /> : <MonitorsPage org={org.slug} role={org.role} project={scoped} />;
+    page = rest[1] ? <MonitorDetailPage org={org.slug} id={rest[1]} role={org.role} /> : <><MonitorsPage org={org.slug} role={org.role} project={scoped} />{isAdmin && <StatusPagesSection org={org.slug} />}</>;
   } else if (section === "feedback") {
     page = <FeedbackPage org={org.slug} search={pageSearch} canEdit={org.role !== "viewer"} isAdmin={isAdmin} />;
   } else if (section === "profiles" && rest[1]) {

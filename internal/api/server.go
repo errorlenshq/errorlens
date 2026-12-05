@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -47,6 +48,7 @@ type Server struct {
 	billing      *billing.Stripe
 	oidc         *oidcProvider
 	saml         *samlProvider
+	statusCache  sync.Map // public status pages, for a minute
 }
 
 // WithKeyring enables reading encrypted event payloads.
@@ -122,6 +124,7 @@ func (s *Server) Handler() http.Handler {
 	r.Post("/webhooks/stripe", s.stripeWebhook)
 
 	r.Route("/scim/v2", s.scimRoutes)
+	r.Get("/status/{slug}", s.publicStatusPage)
 	r.Route("/auth/saml", func(r chi.Router) { s.samlRoutes(r) })
 
 	r.Route("/api/0", func(r chi.Router) {
@@ -257,6 +260,14 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/transactions", s.listTransactions)
 				r.Get("/traces/{traceID}", s.getTrace)
 				r.Get("/monitors", s.listMonitors)
+				r.Get("/slos", s.listSLOs)
+				r.With(member).Post("/slos", s.saveSLO)
+				r.With(member).Put("/slos/{sloID}", s.saveSLO)
+				r.With(member).Delete("/slos/{sloID}", s.deleteSLO)
+				r.With(admin).Get("/status-pages", s.listStatusPages)
+				r.With(admin).Post("/status-pages", s.saveStatusPage)
+				r.With(admin).Put("/status-pages/{pageID}", s.saveStatusPage)
+				r.With(admin).Delete("/status-pages/{pageID}", s.deleteStatusPage)
 				r.Get("/monitors/{monitorID}", s.getMonitor)
 				r.With(admin).Post("/monitors", s.saveMonitor)
 				r.With(admin).Put("/monitors/{monitorID}", s.saveMonitor)

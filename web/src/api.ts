@@ -130,6 +130,11 @@ export type Forwarder = {
   config: { url?: string; index?: string; bucket?: string; region?: string; prefix?: string; endpoint?: string; accessKeyId?: string };
 };
 export type Team = { id: string; slug: string; name: string; members: { id: string; email: string; name: string }[]; projects: string[] };
+export type SLO = {
+  id: string; project: string; name: string; kind: "availability" | "latency"; target: number; windowDays: number; thresholdMs: number; transaction: string;
+  total: number; good: number; sli: number | null; budgetRemaining: number | null; burnRate1h: number | null; burnRate24h: number | null;
+};
+export type StatusPage = { id: string; slug: string; title: string; monitorIds: string[]; published: boolean; url: string };
 export type HealthPeriod = "24h" | "7d" | "14d" | "30d" | "90d";
 export type ReleaseHealth = {
   release: string; project: string; period: HealthPeriod; newIssues: number;
@@ -377,6 +382,13 @@ export const api = {
   saveNotificationSettings: (org: string, b: NotificationSettings) => request<NotificationSettings>("PUT", `/organizations/${org}/notifications`, b),
   rotateScimToken: (org: string) => request<{ token: string; url: string }>("POST", `/organizations/${org}/scim/token`, {}),
   disableScim: (org: string) => request<void>("DELETE", `/organizations/${org}/scim/token`),
+  slos: (org: string) => request<SLO[]>("GET", `/organizations/${org}/slos`),
+  saveSLO: (org: string, id: string | null, b: Partial<SLO>) => request<{ id: string }>(id ? "PUT" : "POST", `/organizations/${org}/slos${id ? "/" + id : ""}`, b),
+  deleteSLO: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/slos/${id}`),
+  statusPages: (org: string) => request<StatusPage[]>("GET", `/organizations/${org}/status-pages`),
+  saveStatusPage: (org: string, id: string | null, b: Omit<StatusPage, "id" | "url">) =>
+    request<{ id: string }>(id ? "PUT" : "POST", `/organizations/${org}/status-pages${id ? "/" + id : ""}`, b),
+  deleteStatusPage: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/status-pages/${id}`),
   teams: (org: string) => request<Team[]>("GET", `/organizations/${org}/teams`),
   saveTeam: (org: string, id: string | null, b: { name: string; members: string[]; projects: string[] }) =>
     request<{ id: string }>(id ? "PUT" : "POST", `/organizations/${org}/teams${id ? "/" + id : ""}`, b),
