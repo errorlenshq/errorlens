@@ -39,6 +39,12 @@ An organization always has at least one owner: the last owner can't be removed o
 
 Admins and owners can change a member's role or remove them from **Settings → Members**. Removing someone takes away their access straight away; their past actions stay in the [audit log](/docs/security/#audit-log). Only owners can change other owners.
 
+## Teams and project access
+
+Under **Settings → Teams**, admins group members into teams and give each team its projects. Teams are useful on their own (who works on what), and they can also limit access: turn on **Settings → Security → Project access** and members and viewers only see the projects of their teams. Someone in no team sees no projects.
+
+The database enforces this with row-level security, not just the dashboard: issues, events, traces, logs, replays, releases and every other record of another team's project stay hidden, in the API as well. Owners and admins always see everything, and so do API tokens (only admins create them, and each has its own role and scopes).
+
 ## Several organizations
 
 You can belong to any number of organizations with one account. Each has its own address — `acme-shop.errorlens.io`, `side-project.errorlens.io` — and the organization menu at the top of the dashboard switches between them. On the hosted service you can create another organization from your **Account** page.

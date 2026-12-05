@@ -26,6 +26,11 @@ type Organization struct {
 	Slug       string    `json:"slug"`
 	Role       string    `json:"role"`
 	Require2FA bool      `json:"require2fa"`
+	// TeamAccess: the organization limits members and viewers to their teams' projects.
+	TeamAccess bool `json:"teamProjectAccess"`
+	// restricted requests only see these projects.
+	restricted bool
+	projects   []uuid.UUID
 }
 
 // Project with its default DSN.
@@ -45,7 +50,8 @@ func orgFrom(ctx context.Context) *Organization {
 
 // scope returns the RLS scope for an org-level request.
 func scope(r *http.Request) db.Scope {
-	return db.Scope{OrgID: orgFrom(r.Context()).ID, UserID: userFrom(r.Context()).ID}
+	o := orgFrom(r.Context())
+	return db.Scope{OrgID: o.ID, UserID: userFrom(r.Context()).ID, Restricted: o.restricted, Projects: o.projects}
 }
 
 // loadOrg resolves {org} for the current user. Row-Level Security limits
@@ -77,11 +83,27 @@ func (s *Server) loadOrg(next http.Handler) http.Handler {
 			return
 		}
 		err := s.db.InScope(r.Context(), db.Scope{UserID: u.ID}, func(tx pgx.Tx) error {
-			return tx.QueryRow(r.Context(), `
-				SELECT o.id, o.name, o.slug, m.role, o.require_2fa
+			if err := tx.QueryRow(r.Context(), `
+				SELECT o.id, o.name, o.slug, m.role, o.require_2fa, o.team_project_access
 				FROM organizations o JOIN memberships m ON m.org_id = o.id AND m.user_id = app_user_id()
 				WHERE o.slug = $1`, chi.URLParam(r, "org"),
-			).Scan(&o.ID, &o.Name, &o.Slug, &o.Role, &o.Require2FA)
+			).Scan(&o.ID, &o.Name, &o.Slug, &o.Role, &o.Require2FA, &o.TeamAccess); err != nil {
+				return err
+			}
+			if !o.TeamAccess || o.Role == "owner" || o.Role == "admin" {
+				return nil
+			}
+			o.restricted = true
+			if err := db.ApplyScope(r.Context(), tx, db.Scope{OrgID: o.ID, UserID: u.ID}); err != nil {
+				return err
+			}
+			rows, err := tx.Query(r.Context(), `SELECT DISTINCT tp.project_id FROM team_projects tp
+				JOIN team_members tm ON tm.team_id = tp.team_id AND tm.user_id = $1`, u.ID)
+			if err != nil {
+				return err
+			}
+			o.projects, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+			return err
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "organization not found")

@@ -1,6 +1,6 @@
 import { usePaged } from "../paged";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api, CodeMapping, Forwarder, Repository, InboundFilters, ProjectKey, RateLimit, AuditEntry, Invitation, Member, Organization, Project, ProjectRules, ProjectSettings } from "../api";
+import { api, CodeMapping, Forwarder, Team, Repository, InboundFilters, ProjectKey, RateLimit, AuditEntry, Invitation, Member, Organization, Project, ProjectRules, ProjectSettings } from "../api";
 import { linkProps, navigate, base } from "../router";
 import { TimeAgo } from "../ui";
 import { TokensSection } from "./Tokens";
@@ -12,7 +12,7 @@ const PLATFORMS = ["javascript", "node", "python", "go", "java", "php", "ruby", 
 
 export function SettingsPage({ org, tab, project }: { org: Organization; tab: string; project?: string }) {
   const isAdmin = org.role === "owner" || org.role === "admin";
-  const tabs = [["members", "Members"], ["projects", "Projects"], ["stats", "Stats"], ...(isAdmin ? [["integrations", "Integrations"], ["tokens", "API tokens"]] as const : []), ...(org.role === "owner" ? [["security", "Security"], ["billing", "Usage & billing"]] as const : []), ["audit", "Audit log"]] as const;
+  const tabs = [["members", "Members"], ["teams", "Teams"], ["projects", "Projects"], ["stats", "Stats"], ...(isAdmin ? [["integrations", "Integrations"], ["tokens", "API tokens"]] as const : []), ...(org.role === "owner" ? [["security", "Security"], ["billing", "Usage & billing"]] as const : []), ["audit", "Audit log"]] as const;
   return (
     <>
       <div className="page-head"><h1>Settings</h1></div>
@@ -22,7 +22,7 @@ export function SettingsPage({ org, tab, project }: { org: Organization; tab: st
         ))}
       </div>
       {tab === "projects" ? (project ? <ProjectSettingsForm org={org.slug} slug={project} /> : <ProjectPicker org={org.slug} />) :
-        tab === "audit" ? <AuditLog org={org.slug} /> : tab === "stats" ? <StatsSection org={org.slug} /> : tab === "integrations" ? <IntegrationsSection org={org.slug} /> : tab === "tokens" ? <TokensSection org={org.slug} /> : tab === "billing" ? <BillingSection org={org.slug} /> : tab === "security" ? <SecuritySection org={org.slug} /> : <Members org={org} />}
+        tab === "audit" ? <AuditLog org={org.slug} /> : tab === "stats" ? <StatsSection org={org.slug} /> : tab === "integrations" ? <IntegrationsSection org={org.slug} /> : tab === "tokens" ? <TokensSection org={org.slug} /> : tab === "billing" ? <BillingSection org={org.slug} /> : tab === "security" ? <SecuritySection org={org.slug} /> : tab === "teams" ? <TeamsSection org={org.slug} isAdmin={isAdmin} /> : <Members org={org} />}
     </>
   );
 }
@@ -335,10 +335,11 @@ function KeyRateLimit({ org, project, k, onSaved }: { org: string; project: stri
 function SecuritySection({ org }: { org: string }) {
   const [require2fa, setRequire2fa] = useState<boolean | null>(null);
   const [spike, setSpike] = useState<{ on: boolean; hasQuota: boolean } | null>(null);
+  const [teamAccess, setTeamAccess] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   useEffect(() => {
-    api.orgSecurity(org).then((s) => { setRequire2fa(s.require2fa); setSpike({ on: s.spikeProtection, hasQuota: s.hasQuota }); })
+    api.orgSecurity(org).then((s) => { setRequire2fa(s.require2fa); setSpike({ on: s.spikeProtection, hasQuota: s.hasQuota }); setTeamAccess(s.teamProjectAccess); })
       .catch((e) => setError(e.message));
   }, [org]);
   const change = async (value: boolean) => {
@@ -357,6 +358,14 @@ function SecuritySection({ org }: { org: string }) {
       setSaved(s.spikeProtection ? "Spike protection is on." : "Spike protection is off.");
     } catch (e) { setError((e as Error).message); }
   };
+  const changeTeamAccess = async (value: boolean) => {
+    setError(""); setSaved("");
+    try {
+      const s = await api.updateOrgSecurity(org, { teamProjectAccess: value });
+      setTeamAccess(s.teamProjectAccess);
+      setSaved(s.teamProjectAccess ? "Members and viewers now only see their teams' projects." : "Every member sees every project again.");
+    } catch (e) { setError((e as Error).message); }
+  };
   if (require2fa === null) return error ? <p className="error">{error}</p> : null;
   return (
     <section className="card">
@@ -368,6 +377,15 @@ function SecuritySection({ org }: { org: string }) {
       <p className="muted small">
         Members without it can't open this organization until they turn it on in Your account. API tokens keep
         working. You need two-factor authentication yourself to turn this on.
+      </p>
+      <h2>Project access</h2>
+      <label className="inline">
+        <input type="checkbox" checked={teamAccess} onChange={(e) => changeTeamAccess(e.target.checked)} />
+        Members and viewers only see the projects of their teams
+      </label>
+      <p className="muted small">
+        Set up teams under Settings → Teams first. Owners and admins always see every project. The database enforces
+        this, so issues, events, traces, replays and every other record of other projects stay hidden too.
       </p>
       {spike?.hasQuota && (
         <>
@@ -556,6 +574,65 @@ function Forwarding({ org, slug }: { org: string; slug: string }) {
         <button>Add</button>
       </form>
       {msg && <p className="ok-text small">{msg}</p>}
+      {error && <p className="error small">{error}</p>}
+    </section>
+  );
+}
+
+/** Teams: groups of members and the projects they work on. */
+function TeamsSection({ org, isAdmin }: { org: string; isAdmin: boolean }) {
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [members, setMembers] = useState<{ id: string; email: string }[]>([]);
+  const [projects, setProjects] = useState<string[]>([]);
+  const [edit, setEdit] = useState<{ id: string | null; name: string; members: string[]; projects: string[] } | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => { api.teams(org).then(setTeams).catch((e) => setError(e.message)); }, [org]);
+  useEffect(() => {
+    load();
+    if (isAdmin) {
+      api.members(org).then((m) => setMembers(m.members.map((x) => ({ id: x.userId, email: x.email })))).catch(() => {});
+      api.projects(org).then((p) => setProjects(p.map((x) => x.slug))).catch(() => {});
+    }
+  }, [load, org, isAdmin]);
+  const toggle = (list: string[], v: string) => list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+  const save = async () => {
+    if (!edit) return;
+    setError("");
+    try { await api.saveTeam(org, edit.id, { name: edit.name, members: edit.members, projects: edit.projects }); setEdit(null); load(); }
+    catch (e) { setError((e as Error).message); }
+  };
+  return (
+    <section className="card">
+      <h2>Teams</h2>
+      <p className="muted small">Group members by what they work on. With project access limited to teams (Settings → Security), members and viewers only see their teams' projects.</p>
+      <ul className="rows">
+        {teams.map((t) => (
+          <li key={t.id} className="row-item wrap">
+            <strong>{t.name}</strong>
+            <span className="muted small grow">{t.members.length} member{t.members.length === 1 ? "" : "s"} · {t.projects.length ? t.projects.join(", ") : "no projects"}</span>
+            {isAdmin && <button className="ghost small" onClick={() => setEdit({ id: t.id, name: t.name, members: t.members.map((m) => m.id), projects: t.projects })}>Edit</button>}
+            {isAdmin && <button className="ghost small" onClick={() => confirm(`Delete the team ${t.name}?`) && api.deleteTeam(org, t.id).then(load).catch((e) => setError(e.message))}>Delete</button>}
+          </li>
+        ))}
+        {teams.length === 0 && <li className="muted small">No teams yet.</li>}
+      </ul>
+      {isAdmin && !edit && <button onClick={() => setEdit({ id: null, name: "", members: [], projects: [] })}>New team</button>}
+      {edit && (
+        <form onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <label>Name<input required maxLength={64} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
+          <fieldset><legend>Members</legend>
+            {members.map((m) => (
+              <label key={m.id} className="inline"><input type="checkbox" checked={edit.members.includes(m.id)} onChange={() => setEdit({ ...edit, members: toggle(edit.members, m.id) })} />{m.email}</label>
+            ))}
+          </fieldset>
+          <fieldset><legend>Projects</legend>
+            {projects.map((p) => (
+              <label key={p} className="inline"><input type="checkbox" checked={edit.projects.includes(p)} onChange={() => setEdit({ ...edit, projects: toggle(edit.projects, p) })} />{p}</label>
+            ))}
+          </fieldset>
+          <button>Save team</button> <button type="button" className="ghost" onClick={() => setEdit(null)}>Cancel</button>
+        </form>
+      )}
       {error && <p className="error small">{error}</p>}
     </section>
   );

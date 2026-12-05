@@ -120,7 +120,8 @@ func (s *Server) orgSecurity(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"require2fa": o.Require2FA, "spikeProtection": spike, "hasQuota": quota != nil})
+	writeJSON(w, http.StatusOK, map[string]any{"require2fa": o.Require2FA, "spikeProtection": spike, "hasQuota": quota != nil,
+		"teamProjectAccess": o.TeamAccess})
 }
 
 // updateOrgSecurity lets an owner require two-factor authentication for every member. The owner must use
@@ -129,6 +130,7 @@ func (s *Server) updateOrgSecurity(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Require2FA      *bool `json:"require2fa"`      // omitted: unchanged
 		SpikeProtection *bool `json:"spikeProtection"` // omitted: unchanged
+		TeamAccess      *bool `json:"teamProjectAccess"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -142,15 +144,17 @@ func (s *Server) updateOrgSecurity(w http.ResponseWriter, r *http.Request) {
 	var out struct {
 		Require2FA      bool `json:"require2fa"`
 		SpikeProtection bool `json:"spikeProtection"`
+		TeamAccess      bool `json:"teamProjectAccess"`
 	}
 	err := s.db.InScope(ctx, scope(r), func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `UPDATE organizations SET require_2fa = COALESCE($2, require_2fa),
-			spike_protection = COALESCE($3, spike_protection) WHERE id = $1 RETURNING require_2fa, spike_protection`,
-			o.ID, req.Require2FA, req.SpikeProtection).Scan(&out.Require2FA, &out.SpikeProtection); err != nil {
+			spike_protection = COALESCE($3, spike_protection), team_project_access = COALESCE($4, team_project_access)
+			WHERE id = $1 RETURNING require_2fa, spike_protection, team_project_access`,
+			o.ID, req.Require2FA, req.SpikeProtection, req.TeamAccess).Scan(&out.Require2FA, &out.SpikeProtection, &out.TeamAccess); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: o.ID, ActorID: u.ID, Action: "org.security", IP: clientIP(r),
-			Data: map[string]any{"require2fa": out.Require2FA, "spikeProtection": out.SpikeProtection}})
+			Data: map[string]any{"require2fa": out.Require2FA, "spikeProtection": out.SpikeProtection, "teamProjectAccess": out.TeamAccess}})
 	})
 	s.finish(w, r, err, out)
 }

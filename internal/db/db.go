@@ -115,6 +115,10 @@ type Scope struct {
 	// queue jobs whose writes are idempotent: the job's own deletion is a synchronous commit later in the WAL,
 	// so once a job is gone its writes are durable, and a crash before that just runs the job again.
 	AsyncCommit bool
+	// Restricted limits the request to Projects (team project access); rows of other projects are hidden
+	// by row-level security.
+	Restricted bool
+	Projects   []uuid.UUID
 }
 
 // InScope runs fn in a transaction as the restricted application role with
@@ -140,8 +144,8 @@ func ApplyScope(ctx context.Context, tx pgx.Tx, s Scope) error {
 	}
 	if _, err := tx.Exec(ctx,
 		`SELECT set_config('role', $1, true), set_config('app.org_id', $2, true), set_config('app.user_id', $3, true),
-		        set_config('synchronous_commit', $4, true)`,
-		AppRole, uuidOrEmpty(s.OrgID), uuidOrEmpty(s.UserID), commit); err != nil {
+		        set_config('synchronous_commit', $4, true), set_config('app.projects', $5, true)`,
+		AppRole, uuidOrEmpty(s.OrgID), uuidOrEmpty(s.UserID), commit, projectsSetting(s)); err != nil {
 		return fmt.Errorf("set scope: %w", err)
 	}
 	return nil
@@ -152,6 +156,18 @@ func ApplyScope(ctx context.Context, tx pgx.Tx, s Scope) error {
 // authentication lookups, background jobs, maintenance.
 func (d *DB) System(ctx context.Context, fn func(pgx.Tx) error) error {
 	return pgx.BeginFunc(ctx, d.Pool, fn)
+}
+
+// projectsSetting is "" for an unrestricted scope, else "r:" and the allowed project ids.
+func projectsSetting(s Scope) string {
+	if !s.Restricted {
+		return ""
+	}
+	ids := make([]string, len(s.Projects))
+	for i, p := range s.Projects {
+		ids[i] = p.String()
+	}
+	return "r:" + strings.Join(ids, ",")
 }
 
 func uuidOrEmpty(id uuid.UUID) string {

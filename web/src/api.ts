@@ -129,6 +129,7 @@ export type Forwarder = {
   id: string; kind: "webhook" | "splunk" | "s3"; enabled: boolean; hasSecret: boolean; lastSentAt: string | null; lastError: string;
   config: { url?: string; index?: string; bucket?: string; region?: string; prefix?: string; endpoint?: string; accessKeyId?: string };
 };
+export type Team = { id: string; slug: string; name: string; members: { id: string; email: string; name: string }[]; projects: string[] };
 export type HealthPeriod = "24h" | "7d" | "14d" | "30d" | "90d";
 export type ReleaseHealth = {
   release: string; project: string; period: HealthPeriod; newIssues: number;
@@ -252,9 +253,9 @@ export const api = {
   changePassword: (currentPassword: string, newPassword: string) => request<void>("POST", "/auth/password", { currentPassword, newPassword }),
   mfaStatus: () => request<{ enabled: boolean; recoveryCodesLeft: number }>("GET", "/auth/mfa"),
   sessions: () => request<Session[]>("GET", "/auth/sessions"),
-  orgSecurity: (org: string) => request<{ require2fa: boolean; spikeProtection: boolean; hasQuota: boolean }>("GET", `/organizations/${org}/security`),
-  updateOrgSecurity: (org: string, change: { require2fa?: boolean; spikeProtection?: boolean }) =>
-    request<{ require2fa: boolean; spikeProtection: boolean }>("PUT", `/organizations/${org}/security`, change),
+  orgSecurity: (org: string) => request<{ require2fa: boolean; spikeProtection: boolean; hasQuota: boolean; teamProjectAccess: boolean }>("GET", `/organizations/${org}/security`),
+  updateOrgSecurity: (org: string, change: { require2fa?: boolean; spikeProtection?: boolean; teamProjectAccess?: boolean }) =>
+    request<{ require2fa: boolean; spikeProtection: boolean; teamProjectAccess: boolean }>("PUT", `/organizations/${org}/security`, change),
   revokeSession: (id: string) => request<void>("DELETE", `/auth/sessions/${id}`),
   revokeOtherSessions: () => request<void>("DELETE", "/auth/sessions"),
   mfaSetup: () => request<{ secret: string; uri: string }>("POST", "/auth/mfa/setup", {}),
@@ -372,6 +373,10 @@ export const api = {
     request<IssueLink>("POST", `/organizations/${org}/issues/${id}/links`, b),
   notificationSettings: (org: string) => request<NotificationSettings>("GET", `/organizations/${org}/notifications`),
   saveNotificationSettings: (org: string, b: NotificationSettings) => request<NotificationSettings>("PUT", `/organizations/${org}/notifications`, b),
+  teams: (org: string) => request<Team[]>("GET", `/organizations/${org}/teams`),
+  saveTeam: (org: string, id: string | null, b: { name: string; members: string[]; projects: string[] }) =>
+    request<{ id: string }>(id ? "PUT" : "POST", `/organizations/${org}/teams${id ? "/" + id : ""}`, b),
+  deleteTeam: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/teams/${id}`),
   forwarders: (org: string, p: string) => request<Forwarder[]>("GET", `/organizations/${org}/projects/${p}/forwarders`),
   createForwarder: (org: string, p: string, b: { kind: string; config: Forwarder["config"]; secret: string }) =>
     request<Forwarder>("POST", `/organizations/${org}/projects/${p}/forwarders`, b),

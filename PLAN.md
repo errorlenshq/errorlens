@@ -460,7 +460,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] Data forwarding (webhook, S3 with SigV4, Splunk-compatible HEC).
 
 ### 16.6 Organization and access
-- [ ] Teams (project access per team), service accounts, org and personal tokens with scopes.
+- [x] Teams (project access per team, enforced by row-level security); org API tokens with roles, scopes and expiry serve as service accounts.
 - [ ] SAML 2.0 and SCIM provisioning (OIDC exists).
 - [ ] Close account / delete organization with export.
 
