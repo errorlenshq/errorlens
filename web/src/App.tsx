@@ -16,6 +16,7 @@ import { AdminPage } from "./pages/Admin";
 import { PerformancePage, TracePage } from "./pages/Performance";
 import { MonitorDetailPage, MonitorsPage } from "./pages/Monitors";
 import { base, configureTenant, goToOrg, hostKind, linkProps, mainUrl, navigate, orgUrl, safeNext, setProjectRoute, tenantOrg, useLocation } from "./router";
+const ProfileDetailPage = lazy(() => import("./pages/Profiles").then((m) => ({ default: m.ProfileDetailPage })));
 const ReplaysPage = lazy(() => import("./pages/Replays").then((m) => ({ default: m.ReplaysPage })));
 const ReplayDetailPage = lazy(() => import("./pages/Replays").then((m) => ({ default: m.ReplayDetailPage })));
 
@@ -89,7 +90,7 @@ function safeDecode(s: string): string {
   try { return decodeURIComponent(s); } catch { return s; }
 }
 
-const SECTIONS = new Set(["issues", "feedback", "performance", "traces", "logs", "metrics", "replays", "monitors", "releases", "projects", "alerts", "settings", "account", "admin"]);
+const SECTIONS = new Set(["issues", "feedback", "performance", "traces", "logs", "metrics", "replays", "profiles", "monitors", "releases", "projects", "alerts", "settings", "account", "admin"]);
 // Sections that can be scoped to one project: /<project>/<section>.
 const PROJECT_SECTIONS = new Set(["issues", "feedback", "performance", "logs", "monitors", "releases"]);
 
@@ -235,6 +236,8 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
     page = rest[1] ? <MonitorDetailPage org={org.slug} id={rest[1]} role={org.role} /> : <MonitorsPage org={org.slug} role={org.role} project={scoped} />;
   } else if (section === "feedback") {
     page = <FeedbackPage org={org.slug} search={pageSearch} canEdit={org.role !== "viewer"} isAdmin={isAdmin} />;
+  } else if (section === "profiles" && rest[1]) {
+    page = <Suspense fallback={<p className="muted">Loading…</p>}><ProfileDetailPage org={org.slug} id={rest[1]} /></Suspense>;
   } else if (section === "replays") {
     page = (
       <Suspense fallback={<p className="muted">Loading…</p>}>
@@ -274,7 +277,7 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
         <nav className="nav">
           <a className={section === "issues" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/issues`)}>Issues</a>
           <a className={section === "feedback" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/feedback`)}>Feedback</a>
-          <a className={section === "performance" || section === "traces" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/performance`)}>Performance</a>
+          <a className={section === "performance" || section === "traces" || section === "profiles" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/performance`)}>Performance</a>
           <a className={section === "logs" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/logs`)}>Logs</a>
           <a className={section === "replays" ? "active" : ""} {...linkProps(`${prefix}/replays`)}>Replays</a>
           <a className={section === "metrics" ? "active" : ""} {...linkProps(`${prefix}/metrics`)}>Metrics</a>

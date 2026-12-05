@@ -5,6 +5,7 @@ import { linkProps, setQuery, base, PAGE_SIZE } from "../router";
 import { Empty, formatCount, TimeAgo } from "../ui";
 import { WebVitalsView } from "./WebVitals";
 import { InsightsView, MODULES } from "./Insights";
+import { ProfilesView } from "./Profiles";
 
 const offset = (d: number) => (d < 0 ? `−${ms(-d)}` : `+${ms(d)}`);
 export const ms = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(2)}s` : `${n.toFixed(n < 10 ? 1 : 0)}ms`);
@@ -17,7 +18,7 @@ export function PerformancePage({ org, search }: { org: string; search: string }
   const name = p.get("name") || "";
   const rawView = p.get("view") || "";
   const module = MODULES.find((m) => m.key === rawView);
-  const view = rawView === "vitals" ? "vitals" : module ? "insights" : "transactions";
+  const view = rawView === "vitals" ? "vitals" : rawView === "profiles" ? "profiles" : module ? "insights" : "transactions";
   const [projects, setProjects] = useState<Project[]>([]);
   const [rows, setRows] = useState<TxSummary[] | null>(null);
   const [error, setError] = useState("");
@@ -37,6 +38,8 @@ export function PerformancePage({ org, search }: { org: string; search: string }
       <div className="segmented" role="tablist">
         <button role="tab" aria-selected={view === "transactions"} className={view === "transactions" ? "on" : ""} onClick={() => setQuery({ view: "", period: "", page: "", environment: "", group: "", system: "", sort: "" })}>Transactions</button>
         <button role="tab" aria-selected={view === "vitals"} className={view === "vitals" ? "on" : ""} onClick={() => setQuery({ view: "vitals", period: "", name: "" })}>Web vitals</button>
+        <button role="tab" aria-selected={view === "profiles"} className={view === "profiles" ? "on" : ""}
+          onClick={() => setQuery({ view: "profiles", period: "", name: "", group: "", system: "", sort: "", page: "", environment: "" })}>Profiles</button>
         {MODULES.map((m) => (
           <button key={m.key} role="tab" aria-selected={module?.key === m.key} className={module?.key === m.key ? "on" : ""}
             onClick={() => setQuery({ view: m.key, period: "", name: "", group: "", system: "", sort: "", page: "", environment: "" })}>{m.tab}</button>
@@ -45,6 +48,7 @@ export function PerformancePage({ org, search }: { org: string; search: string }
     </div>
   );
   if (view === "vitals") return <>{tabs}<WebVitalsView org={org} search={search} projects={projects} /></>;
+  if (view === "profiles") return <>{tabs}<ProfilesView org={org} search={search} projects={projects} /></>;
   if (module) return <>{tabs}<InsightsView org={org} search={search} projects={projects} module={module.key} /></>;
 
   const filters = (
@@ -170,6 +174,9 @@ export function TracePage({ org, traceId }: { org: string; traceId: string }) {
                   <span className="wf-track"><span className={`wf-bar ${x.status !== "ok" ? "bad" : ""}`} style={pos(off, x.durationMs)} /></span>
                   <span className="wf-dur">{ms(x.durationMs)}</span>
                 </button>
+                {x.profileId && (
+                  <div className="wf-vitals small"><a className="link" {...linkProps(`${base(org)}/profiles/${x.profileId}`)}>View profile (flame graph)</a></div>
+                )}
                 {x.measurements && Object.keys(x.measurements).length > 0 && (
                   <div className="wf-vitals small">
                     {(["lcp", "fcp", "cls", "ttfb", "inp"] as const).filter((k) => x.measurements![k] !== undefined).map((k) => (

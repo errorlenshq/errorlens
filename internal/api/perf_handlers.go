@@ -181,6 +181,7 @@ func (s *Server) getTrace(w http.ResponseWriter, r *http.Request) {
 		txRow
 		Spans        json.RawMessage    `json:"spans"`
 		Measurements map[string]float64 `json:"measurements"`
+		ProfileID    string             `json:"profileId,omitempty"`
 	}
 	type errRow struct {
 		IssueID   int64     `json:"issueId"`
@@ -194,16 +195,21 @@ func (s *Server) getTrace(w http.ResponseWriter, r *http.Request) {
 	var logLines []LogLine
 	err := s.db.InScope(r.Context(), scope(r), func(tx pgx.Tx) error {
 		rows, err := tx.Query(r.Context(), `
-			SELECT t.id, t.trace_id, t.name, p.slug, t.op, t.status, t.start_ts, t.duration_ms, t.release, t.environment, t.tags, t.spans, t.measurements
+			SELECT t.id, t.trace_id, t.name, p.slug, t.op, t.status, t.start_ts, t.duration_ms, t.release, t.environment, t.tags, t.spans, t.measurements,
+				(SELECT replace(x.id::text, '-', '') FROM profiles x WHERE x.transaction_id = t.id LIMIT 1)
 			FROM transactions t JOIN projects p ON p.id = t.project_id WHERE t.trace_id = $1 ORDER BY t.start_ts LIMIT 100`, traceID)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			var t txFull
-			if err := rows.Scan(&t.ID, &t.TraceID, &t.Name, &t.Project, &t.Op, &t.Status, &t.Start, &t.DurationMs, &t.Release, &t.Environment, &t.Tags, &t.Spans, &t.Measurements); err != nil {
+			var profileID *string
+			if err := rows.Scan(&t.ID, &t.TraceID, &t.Name, &t.Project, &t.Op, &t.Status, &t.Start, &t.DurationMs, &t.Release, &t.Environment, &t.Tags, &t.Spans, &t.Measurements, &profileID); err != nil {
 				rows.Close()
 				return err
+			}
+			if profileID != nil {
+				t.ProfileID = *profileID
 			}
 			txs = append(txs, t)
 		}

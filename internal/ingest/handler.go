@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/errorlenshq/errorlens/internal/custommetrics"
 	"github.com/errorlenshq/errorlens/internal/metrics"
+	"github.com/errorlenshq/errorlens/internal/profiles"
 	"golang.org/x/time/rate"
 	"io"
 	"log/slog"
@@ -58,6 +59,7 @@ type Handler struct {
 	sessionLimiter *auth.Limiter
 	metricLimiter  *auth.Limiter
 	replayLimiter  *auth.Limiter
+	profileLimiter *auth.Limiter
 
 	mu        sync.Mutex
 	cache     map[string]cachedKey // public key -> project
@@ -106,6 +108,7 @@ func NewHandler(d *db.DB, log *slog.Logger) *Handler {
 		sessionLimiter: auth.NewLimiter(2*time.Millisecond, 10000),
 		metricLimiter:  auth.NewLimiter(5*time.Millisecond, 2000),
 		replayLimiter:  auth.NewLimiter(20*time.Millisecond, 500),
+		profileLimiter: auth.NewLimiter(100*time.Millisecond, 100),
 		cache:          map[string]cachedKey{},
 	}
 }
@@ -199,6 +202,7 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 	var sessions []*sessionCounts
 	var points []custommetrics.Point
 	var replayEvent *replayEvent
+	var profileList []*profiles.Profile
 	var recordings []*replaySegment
 	now := time.Now().UTC()
 	for _, it := range env.Items {
@@ -278,6 +282,15 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			} else if seg := parseReplayRecording(it.Payload); seg != nil {
 				recordings = append(recordings, seg)
 			}
+		case "profile":
+			if len(profileList) >= 5 || !h.profileLimiter.Allow(key.ProjectID.String()) {
+				continue
+			}
+			if p, err := profiles.Parse(it.Payload, now); err == nil {
+				profileList = append(profileList, p)
+			} else {
+				h.Log.Debug("ingest: profile rejected", "err", err)
+			}
 		case "statsd", "metric_buckets":
 			if it.Type == "statsd" && len(points) < 5000 && h.metricLimiter.Allow(key.ProjectID.String()) {
 				points = append(points, custommetrics.ParseStatsd(it.Payload, now, scrub.New(key.Scrub))...)
@@ -321,6 +334,13 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 	}
 	if !h.allow(w, key, len(events)) {
 		return
+	}
+	for _, p := range profileList {
+		if err := profiles.Enqueue(r.Context(), h.DB, key.OrgID, key.ProjectID, p); err != nil {
+			h.Log.Error("ingest: enqueue profile", "err", err)
+		} else {
+			metrics.IngestItems.WithLabelValues("profile", "accepted").Inc()
+		}
 	}
 	if len(transactions) > 0 {
 		if err := perf.Enqueue(r.Context(), h.DB, key.OrgID, key.ProjectID, transactions); err != nil {

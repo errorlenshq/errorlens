@@ -138,7 +138,7 @@ export type WebVitals = {
 };
 export type PageLoad = { id: string; traceId: string; start: string; durationMs: number; release: string; measurements: Partial<Record<VitalKey, number>>; tags: Record<string, string> };
 export type TraceView = {
-  traceId: string; transactions: (TxRow & { spans: Span[]; measurements?: Partial<Record<VitalKey, number>> })[];
+  traceId: string; transactions: (TxRow & { spans: Span[]; measurements?: Partial<Record<VitalKey, number>>; profileId?: string })[];
   errors: { issueId: number; eventId: string; title: string; level: string; timestamp: string }[]; logs: LogLine[];
 };
 export type Monitor = {
@@ -252,6 +252,11 @@ export const api = {
   replayErrors: (org: string, id: string) =>
     request<{ eventId: string; issueId: number; title: string; level: string; timestamp: string }[]>("GET", `/organizations/${org}/replays/${id}/errors`),
   replayRecording: (org: string, id: string) => request<unknown[]>("GET", `/organizations/${org}/replays/${id}/recording`),
+  profiles: (org: string, p: { transaction?: string; project?: string; period?: string }) =>
+    request<ProfileRow[]>("GET", `/organizations/${org}/profiles${qs(p)}`),
+  profile: (org: string, id: string) => request<{ profile: ProfileRow; tree: FlameNode }>("GET", `/organizations/${org}/profiles/${id}`),
+  profileFunctions: (org: string, p: { transaction?: string; project?: string; period?: string; inApp?: string }) =>
+    request<ProfileFunction[]>("GET", `/organizations/${org}/profiles/functions${qs(p)}`),
   monitors: (org: string) => request<Monitor[]>("GET", `/organizations/${org}/monitors`),
   monitor: (org: string, id: string, before?: string) =>
     request<{ monitor: Monitor; checkins: CheckIn[] }>("GET", `/organizations/${org}/monitors/${id}${qs({ before })}`),
@@ -381,4 +386,14 @@ export interface Replay {
   id: string; project: string; startedAt: string; finishedAt: string; durationMs: number; segments: number; bytes: number;
   urls: string[]; errorIds: string[]; traceIds: string[]; release: string; environment: string;
   userId: string; userEmail: string; userIp: string; browser: string; os: string; device: string; type: string;
+}
+
+export interface ProfileRow {
+  id: string; project: string; transactionId: string; transaction: string; traceId: string; start: string;
+  durationMs: number; samples: number; platform: string; release: string; environment: string;
+}
+export interface FlameNode { name: string; package?: string; line?: number; inApp?: boolean; totalMs: number; selfMs: number; children?: FlameNode[] }
+export interface ProfileFunction {
+  function: string; package: string; inApp: boolean; selfMs: number; totalMs: number; profiles: number; avgSelfMs: number;
+  worstProfile: string; transactions: number;
 }

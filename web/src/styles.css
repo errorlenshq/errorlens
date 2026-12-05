@@ -554,3 +554,14 @@ button.small { font-size: 0.8rem; padding: 5px 12px; }
 .replay-side h2 { font-size: 0.9rem; margin: 14px 0 6px; }
 ul.plain { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
 @media (max-width: 900px) { .replay-layout { grid-template-columns: 1fr; } }
+
+/* --- flame graphs ---------------------------------------------------------------- */
+.flame-canvas { position: relative; width: 100%; overflow: hidden; margin-top: 8px; }
+.flame-box { position: absolute; height: 19px; padding: 0 4px; border: 0; border-radius: 2px; font: 11px/19px ui-monospace, monospace;
+  text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  background: color-mix(in srgb, var(--muted) 35%, var(--surface)); color: var(--text); box-shadow: inset -1px 0 0 var(--bg, #fff); }
+.flame-box.app { background: color-mix(in srgb, var(--accent) 45%, var(--surface)); }
+.flame-box.hit { background: #d97706; color: #fff; }
+.flame-box.dim { opacity: 0.35; }
+.flame-box:hover { filter: brightness(1.15); }
+.flame-info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
