@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, Attachment, EventDetail, Issue, Payload, TagSummary } from "../api";
+import { api, Attachment, EventDetail, Issue, Payload, SourceLink, SuspectCommit, TagSummary } from "../api";
 import { Activity, IssueControls, MergedIssues, SimilarIssues, statusText } from "./IssueWorkflow";
 import { IssueFeedback } from "./Feedback";
 import { linkProps, base } from "../router";
@@ -33,6 +33,10 @@ export function IssueDetailPage({ org, id, role, me }: { org: string; id: number
   }, [org, id, eventId]);
 
   const [changes, setChanges] = useState(0); // refreshes the activity after each change
+  const [commits, setCommits] = useState<{ suspects: SuspectCommit[]; links: SourceLink[] }>({ suspects: [], links: [] });
+  useEffect(() => {
+    api.issueCommits(org, id).then(setCommits).catch(() => setCommits({ suspects: [], links: [] }));
+  }, [org, id]);
 
   if (error && !issue) return <p className="error">{error}</p>;
   if (!issue) return <p className="muted">Loading…</p>;
@@ -89,13 +93,14 @@ export function IssueDetailPage({ org, id, role, me }: { org: string; id: number
               <span className="muted">Loading event…</span>
             )}
           </div>
-          {event && <EventBody payload={event.payload} org={org} />}
+          {event && <EventBody payload={event.payload} org={org} links={commits.links} />}
           {event && event.attachments?.length > 0 && <Attachments org={org} list={event.attachments} />}
           <IssueFeedback org={org} issueId={issue.id} />
           <Activity org={org} issueId={issue.id} canComment={canEdit} me={me} isAdmin={role === "owner" || role === "admin"} refreshKey={changes} />
         </div>
 
         <aside className="detail-side">
+          {commits.suspects.length > 0 && <SuspectCommits list={commits.suspects} />}
           <section className="card">
             <h2>Tags</h2>
             {tags.length === 0 && <p className="muted">No tags.</p>}
@@ -144,7 +149,60 @@ function exceptionsOf(p: Payload): ExceptionValue[] {
   return st ? [{ stacktrace: st }] : [];
 }
 
-function EventBody({ payload, org }: { payload: Payload; org: string }) {
+function SuspectCommits({ list }: { list: SuspectCommit[] }) {
+  return (
+    <section className="card suspects">
+      <h2>Suspect commits</h2>
+      {list.map((c) => (
+        <div key={c.sha} className="suspect">
+          <div className="suspect-msg">{c.message.split("\n")[0] || "(no message)"}</div>
+          <div className="muted small">
+            {c.url ? <a className="link mono" href={c.url} target="_blank" rel="noreferrer noopener">{c.sha.slice(0, 7)}</a> : <span className="mono">{c.sha.slice(0, 7)}</span>}
+            {" "}by {c.authorName || c.authorEmail || "unknown"}{c.timestamp && <> · <TimeAgo iso={c.timestamp} /></>}
+          </div>
+          <div className="muted small mono" title="The changed file in this issue's stack trace">{c.reason} · {c.release}</div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Strips URL schemes and bundler prefixes, as the server does when it matches frames to commits. */
+function normalizePath(p: string): string {
+  p = p.replace(/\\/g, "/");
+  const i = p.indexOf("://");
+  if (i >= 0) {
+    p = p.slice(i + 3);
+    if (p.startsWith("/")) p = p.slice(1);
+    else {
+      const j = p.indexOf("/");
+      if (j >= 0 && p.slice(0, j).includes(".")) p = p.slice(j + 1);
+    }
+  }
+  if (p.startsWith("~/")) p = p.slice(2);
+  while (p.startsWith("./")) p = p.slice(2);
+  p = p.split(/[?#]/)[0]!;
+  return p.replace(/^\/+/, "");
+}
+
+/** The link to a frame's file in its repository, from the project's code mappings. */
+export function sourceURL(f: Frame, links: SourceLink[]): string {
+  if (!links.length || f.in_app === false) return "";
+  const path = normalizePath(String(f.abs_path || f.filename || ""));
+  if (!path) return "";
+  for (const l of links) {
+    const root = normalizePath(l.stackRoot);
+    if (root && !path.startsWith(root)) continue;
+    const rel = path.slice(root.length).replace(/^\/+/, "");
+    const src = l.sourceRoot ? l.sourceRoot.replace(/\/*$/, "/") : "";
+    const full = (src + rel).split("/").filter((x) => x && x !== "." && x !== "..").map(encodeURIComponent).join("/");
+    if (!full || !/^https:\/\//.test(l.baseUrl)) continue;
+    return l.baseUrl + full + (typeof f.lineno === "number" ? `${l.lineAnchor}${f.lineno}` : "");
+  }
+  return "";
+}
+
+function EventBody({ payload, org, links }: { payload: Payload; org: string; links: SourceLink[] }) {
   const exceptions = exceptionsOf(payload);
   const perf: Payload | undefined = payload.contexts?.performance;
   const message = typeof payload.message === "string" ? payload.message : payload.logentry?.formatted ?? payload.message?.formatted ?? payload.logentry?.message;
@@ -165,7 +223,7 @@ function EventBody({ payload, org }: { payload: Payload; org: string }) {
             <p className="exc-title"><strong>{ex.type}</strong>{ex.value ? `: ${ex.value}` : ""}</p>
           )}
           {ex.mechanism && ex.mechanism.handled === false && <span className="badge warn">Unhandled</span>}
-          <StackTrace frames={ex.stacktrace?.frames ?? []} />
+          <StackTrace frames={ex.stacktrace?.frames ?? []} links={links} />
         </section>
       ))}
       {crumbs.length > 0 && <Breadcrumbs crumbs={crumbs} />}
@@ -210,7 +268,7 @@ function PerformanceProblem({ perf, traceId, org }: { perf: Payload; traceId?: s
   );
 }
 
-function StackTrace({ frames }: { frames: Frame[] }) {
+function StackTrace({ frames, links }: { frames: Frame[]; links: SourceLink[] }) {
   const ordered = [...frames].reverse(); // most recent call first
   const hasInApp = ordered.some((f) => f.in_app);
   const [showAll, setShowAll] = useState(!hasInApp);
@@ -223,12 +281,12 @@ function StackTrace({ frames }: { frames: Frame[] }) {
           <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show library frames ({frames.length})
         </label>
       )}
-      {visible.map((f, i) => <FrameRow key={i} frame={f} open={i === 0} />)}
+      {visible.map((f, i) => <FrameRow key={i} frame={f} open={i === 0} source={sourceURL(f, links)} />)}
     </div>
   );
 }
 
-function FrameRow({ frame: f, open }: { frame: Frame; open: boolean }) {
+function FrameRow({ frame: f, open, source }: { frame: Frame; open: boolean; source: string }) {
   const [expanded, setExpanded] = useState(open);
   const hasContext = Boolean(f.context_line);
   const file = f.filename || f.abs_path || f.module || "<unknown>";
@@ -242,6 +300,7 @@ function FrameRow({ frame: f, open }: { frame: Frame; open: boolean }) {
         </span>
         {f.in_app && <span className="badge">In app</span>}
       </button>
+      {source && <a className="link small frame-source" href={source} target="_blank" rel="noreferrer noopener">Open in repository</a>}
       {expanded && hasContext && (
         <div className="frame-body">
           <ol className="context mono" start={(f.lineno ?? 1) - (f.pre_context?.length ?? 0)}>

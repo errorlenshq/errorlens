@@ -565,3 +565,10 @@ ul.plain { list-style: none; padding: 0; margin: 0; display: flex; flex-directio
 .flame-box.dim { opacity: 0.35; }
 .flame-box:hover { filter: brightness(1.15); }
 .flame-info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* commits and deploys */
+.frame-source { display: inline-block; margin: 0 12px 8px; }
+.suspect + .suspect { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }
+.suspect-msg { font-weight: 500; overflow-wrap: anywhere; }
+.commit-list .commit-msg { overflow-wrap: anywhere; }
+.repo-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }

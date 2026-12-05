@@ -1,6 +1,6 @@
 import { usePaged } from "../paged";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api, InboundFilters, ProjectKey, RateLimit, AuditEntry, Invitation, Member, Organization, Project, ProjectRules, ProjectSettings } from "../api";
+import { api, CodeMapping, Repository, InboundFilters, ProjectKey, RateLimit, AuditEntry, Invitation, Member, Organization, Project, ProjectRules, ProjectSettings } from "../api";
 import { linkProps, navigate, base } from "../router";
 import { TimeAgo } from "../ui";
 import { TokensSection } from "./Tokens";
@@ -163,6 +163,7 @@ function ProjectSettingsForm({ org, slug }: { org: string; slug: string }) {
       </form>
 
       <IssueRules org={org} slug={slug} />
+      <SourceCode org={org} slug={slug} />
 
       <section className="card">
         <h2>Client keys (DSN)</h2>
@@ -434,5 +435,71 @@ function IssueRules({ org, slug }: { org: string; slug: string }) {
         {error && <span className="error">{error}</span>}
       </div>
     </form>
+  );
+}
+
+/** Repositories (organization-wide) and this project's code mappings: links from stack frames to source files. */
+function SourceCode({ org, slug }: { org: string; slug: string }) {
+  const [repos, setRepos] = useState<Repository[]>([]);
+  const [maps, setMaps] = useState<CodeMapping[]>([]);
+  const [repoUrl, setRepoUrl] = useState("");
+  const [m, setM] = useState({ repositoryId: "", stackRoot: "", sourceRoot: "", branch: "main" });
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    api.repositories(org).then(setRepos).catch((e) => setError(e.message));
+    api.codeMappings(org, slug).then(setMaps).catch((e) => setError(e.message));
+  }, [org, slug]);
+  useEffect(load, [load]);
+  const run = async (f: () => Promise<unknown>) => { setError(""); try { await f(); load(); } catch (e) { setError((e as Error).message); } };
+  return (
+    <section className="card">
+      <h2>Source code</h2>
+      <p className="muted small">
+        Link stack frames to files in your repository, and see suspect commits on issues. Send each release&apos;s commits from CI with{" "}
+        <code>errorlens releases set-commits</code>; a commit message with <code>Fixes EL-123</code> resolves issue 123.
+      </p>
+      <h3>Repositories</h3>
+      <ul className="rows">
+        {repos.map((r) => (
+          <li key={r.id} className="row-item wrap">
+            <strong className="mono">{r.name}</strong>
+            <span className="muted small grow">{r.url || "no URL: links need one"} · {r.provider}</span>
+            {!r.url && <button className="ghost small" onClick={() => {
+              const u = prompt(`https:// URL of ${r.name}`, "https://github.com/" + r.name);
+              if (u) run(() => api.saveRepository(org, { name: r.name, url: u }, r.id));
+            }}>Add URL</button>}
+            <button className="ghost small" onClick={() => confirm(`Remove ${r.name}? Its code mappings go too; commits stay.`) && run(() => api.deleteRepository(org, r.id))}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      <form className="repo-form" onSubmit={(e) => { e.preventDefault(); run(async () => { await api.saveRepository(org, { name: "", url: repoUrl }); setRepoUrl(""); }); }}>
+        <input aria-label="Repository URL" placeholder="https://github.com/acme/web" value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} />
+        <button className="ghost" disabled={!repoUrl}>Add repository</button>
+      </form>
+      <h3>Code mappings for this project</h3>
+      <ul className="rows">
+        {maps.map((x) => (
+          <li key={x.id} className="row-item wrap">
+            <span className="mono grow">{x.stackRoot || "(any path)"} → {x.repository}/{x.sourceRoot} <span className="muted">@{x.branch}</span></span>
+            <button className="ghost small" onClick={() => run(() => api.deleteCodeMapping(org, x.id))}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      {repos.length > 0 && (
+        <form className="repo-form" onSubmit={(e) => { e.preventDefault(); run(async () => { await api.saveCodeMapping(org, { project: slug, ...m }); setM({ ...m, stackRoot: "", sourceRoot: "" }); }); }}>
+          <label>Repository
+            <select value={m.repositoryId} onChange={(e) => setM({ ...m, repositoryId: e.target.value })}>
+              <option value="">Choose…</option>
+              {repos.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </label>
+          <label>Stack trace root<input className="mono" placeholder="/app/" value={m.stackRoot} onChange={(e) => setM({ ...m, stackRoot: e.target.value })} /></label>
+          <label>Source root<input className="mono" placeholder="src/" value={m.sourceRoot} onChange={(e) => setM({ ...m, sourceRoot: e.target.value })} /></label>
+          <label>Branch<input className="mono" value={m.branch} onChange={(e) => setM({ ...m, branch: e.target.value })} /></label>
+          <button className="ghost" disabled={!m.repositoryId}>Add mapping</button>
+        </form>
+      )}
+      {error && <p className="error">{error}</p>}
+    </section>
   );
 }

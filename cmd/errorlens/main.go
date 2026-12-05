@@ -55,6 +55,8 @@ Commands:
   version   Print version information
   healthcheck  Exit 0 if the local server answers /healthz (used by the Docker image)
   sourcemaps upload   Upload JavaScript source maps for a release (see --help)
+  releases set-commits  Send a release's commits from the git repository here (suspect commits, "Fixes EL-123")
+  releases deploy     Record a deploy of a release to an environment
   demo --dsn DSN      Send realistic sample data to a project
   email-test --to ADDRESS   Send a test email with the configured provider
   rotate-encryption-key     Move every organization key to a new ERRORLENS_ENCRYPTION_KEY
@@ -123,6 +125,8 @@ func run(args []string) error {
 		return rotateKeyCmd()
 	case "sourcemaps":
 		return sourcemapsCmd(args[1:])
+	case "releases":
+		return releasesCmd(args[1:])
 	case "demo":
 		return demoCmd(args[1:])
 	case "help", "-h", "--help":

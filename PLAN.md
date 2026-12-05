@@ -424,7 +424,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] Comments and an activity timeline per issue (status changes, assignments, regressions, releases).
 - [x] Priority (high/medium/low, set automatically from level and handled/unhandled, editable).
 - [x] Archive with conditions: until escalating, for N events, for a duration, forever; escalation detection.
-- [x] Resolve in next release; regression detection against the resolving release. ("In a commit" waits for 16.3 commit tracking.)
+- [x] Resolve in next release; regression detection against the resolving release. ("In a commit": `Fixes EL-123` in a release's commits, 16.3.)
 - [x] Merge and unmerge issues.
 - [x] Per-project grouping rules (fingerprint rules: matchers -> fingerprint, with {{ default }}).
 - [x] Search language (`is:`, `level:`, `release:`, `environment:`, `user.email:`, `tag:value`, `!`, ranges),
@@ -443,7 +443,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] Custom metrics (counters, gauges, distributions) with tags, in both SDKs. (Alerting on them comes with metric alerts in 16.5.)
 - [x] Session replay (rrweb-based, privacy masking on by default) linked from errors.
 - [x] Profiling (sampling profiles from SDKs), flame graphs, linked to slow transactions.
-- [ ] Deploy and commit tracking; suspect commits; source-code links from stack frames.
+- [x] Deploy and commit tracking; suspect commits; source-code links from stack frames; "Fixes EL-123" in a commit resolves the issue.
 - [x] CSP violation reports as events (report-uri and Reporting API), extension noise dropped.
 
 ### 16.4 Explore and dashboards

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { usePaged } from "../paged";
-import { api, HealthPeriod, Release, ReleaseHealth } from "../api";
+import { api, Commit, Deploy, HealthPeriod, Release, ReleaseHealth } from "../api";
 import { linkProps, base, PAGE_SIZE } from "../router";
 import { Bars, Empty, TimeAgo, formatCount } from "../ui";
 
@@ -37,7 +37,7 @@ export function ReleasesPage({ org, project }: { org: string; project?: string }
     <>
       <div className="page-head"><h1>Releases</h1></div>
       <p className="muted">
-        Releases appear automatically when your SDK sets <code className="mono">release</code>. Upload source maps per release with <code className="mono">errorlens sourcemaps upload</code>.
+        Releases appear automatically when your SDK sets <code className="mono">release</code>. Upload source maps per release with <code className="mono">errorlens sourcemaps upload</code>; send its commits and deploys with <code className="mono">errorlens releases</code>.
         {!anyHealth && <> Crash-free rates appear once your SDK reports <a className="link" href="https://errorlens.io/docs/release-health/" target="_blank" rel="noreferrer">sessions</a>.</>}
       </p>
       {error && <p className="error">{error}</p>}
@@ -50,7 +50,7 @@ export function ReleasesPage({ org, project }: { org: string; project?: string }
                 <th title="Sessions that did not end in a crash">Crash-free sessions</th>
                 <th title="Users who had no crash in this release">Crash-free users</th>
                 <th title="Share of the project's sessions in the last 24 hours">Adoption</th>
-                <th>New issues</th><th>Source files</th><th>Last event</th>
+                <th>New issues</th><th>Commits</th><th>Deployed</th><th>Source files</th><th>Last event</th>
               </tr>
             </thead>
             <tbody>
@@ -62,6 +62,8 @@ export function ReleasesPage({ org, project }: { org: string; project?: string }
                   <td><span className={`health ${health(r.crashFreeUsers)}`}>{pct(r.crashFreeUsers)}</span></td>
                   <td>{r.adoption === null ? "—" : <Adoption value={r.adoption} />}</td>
                   <td>{r.newIssues > 0 ? <a className="link" {...linkProps(newIssuesLink(org, r.project, r.version))}>{r.newIssues}</a> : 0}</td>
+                  <td>{r.commits}</td>
+                  <td>{r.deployEnv ? <>{r.deployEnv} <span className="muted small">{r.deployedAt && <TimeAgo iso={r.deployedAt} />}</span></> : "—"}</td>
                   <td>{r.files}</td>
                   <td>{r.lastEvent ? <TimeAgo iso={r.lastEvent} /> : "—"}</td>
                 </tr>
@@ -199,6 +201,54 @@ export function ReleaseDetailPage({ org, project, version }: { org: string; proj
           )}
         </>
       )}
+      <ReleaseCommits org={org} project={project} version={version} />
+    </>
+  );
+}
+
+function ReleaseCommits({ org, project, version }: { org: string; project: string; version: string }) {
+  const [commits, setCommits] = useState<Commit[] | null>(null);
+  const [deploys, setDeploys] = useState<Deploy[]>([]);
+  useEffect(() => {
+    api.releaseCommits(org, project, version).then(setCommits).catch(() => setCommits([]));
+    api.deploys(org, project, version).then(setDeploys).catch(() => setDeploys([]));
+  }, [org, project, version]);
+  return (
+    <>
+      {deploys.length > 0 && (
+        <div className="card flush">
+          <table className="kv">
+            <thead><tr><th>Deployed to</th><th>When</th><th>Name</th></tr></thead>
+            <tbody>
+              {deploys.map((d) => (
+                <tr key={d.id}>
+                  <td>{d.environment}</td>
+                  <td><TimeAgo iso={d.finishedAt} /></td>
+                  <td>{d.url && /^https?:\/\//.test(d.url) ? <a className="link" href={d.url} target="_blank" rel="noreferrer noopener">{d.name || d.url}</a> : d.name || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="card commit-list">
+        <h2>Commits</h2>
+        {commits === null ? <p className="muted">Loading…</p> : commits.length === 0 ? (
+          <p className="muted small">No commits for this release. Send them from CI with <code className="mono">errorlens releases set-commits</code> to see suspect commits on issues.</p>
+        ) : (
+          <table className="kv">
+            <tbody>
+              {commits.map((c) => (
+                <tr key={c.sha}>
+                  <td className="mono small">{c.url ? <a className="link" href={c.url} target="_blank" rel="noreferrer noopener">{c.sha.slice(0, 7)}</a> : c.sha.slice(0, 7)}</td>
+                  <td className="commit-msg">{c.message.split("\n")[0]}<div className="muted small">{c.authorName || c.authorEmail}{c.repository && <> · {c.repository}</>} · {c.files.length} {c.files.length === 1 ? "file" : "files"}</div></td>
+                  <td className="small muted">{c.timestamp && <TimeAgo iso={c.timestamp} />}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
     </>
   );
 }

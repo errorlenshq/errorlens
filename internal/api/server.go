@@ -242,6 +242,19 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/releases", s.listReleases)
 				r.Get("/release-health", s.releaseHealth)
 				r.Get("/projects/{project}/releases/{release}/files", s.listArtifacts)
+				r.Get("/projects/{project}/releases/{release}/commits", s.listReleaseCommits)
+				r.Get("/projects/{project}/releases/{release}/deploys", s.listDeploys)
+				r.With(requireRole("owner", "admin", "member")).Post("/projects/{project}/releases/{release}/commits", s.setReleaseCommits)
+				r.With(requireRole("owner", "admin", "member")).Post("/projects/{project}/releases/{release}/deploys", s.createDeploy)
+				r.Get("/issues/{issueID}/commits", s.issueCommits)
+				r.Get("/repositories", s.listRepositories)
+				r.With(admin).Post("/repositories", s.saveRepository)
+				r.With(admin).Put("/repositories/{repoID}", s.saveRepository)
+				r.With(admin).Delete("/repositories/{repoID}", s.deleteRepository)
+				r.Get("/code-mappings", s.listCodeMappings)
+				r.With(admin).Post("/code-mappings", s.saveCodeMapping)
+				r.With(admin).Put("/code-mappings/{mappingID}", s.saveCodeMapping)
+				r.With(admin).Delete("/code-mappings/{mappingID}", s.deleteCodeMapping)
 				r.With(requireRole("owner", "admin", "member")).Post("/projects/{project}/releases/{release}/files", s.uploadArtifact)
 				r.With(admin).Get("/tokens", s.listTokens)
 				r.With(admin).Post("/tokens", s.createToken)
@@ -334,6 +347,8 @@ func limitBody(n, upload int64) func(http.Handler) http.Handler {
 			limit := n
 			if strings.HasSuffix(r.URL.Path, "/files") && r.Method == http.MethodPost {
 				limit = upload
+			} else if strings.HasSuffix(r.URL.Path, "/commits") && r.Method == http.MethodPost {
+				limit = 16 << 20
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 			next.ServeHTTP(w, r)

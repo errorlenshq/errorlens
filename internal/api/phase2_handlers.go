@@ -172,7 +172,7 @@ func neededScope(method, path string) string {
 
 var (
 	issueWritePath   = regexp.MustCompile(`^/api/0/organizations/[^/]+/issues(/merge|/[0-9]+(/comments(/[0-9]+)?|/unmerge)?)?$`)
-	releaseFilesPath = regexp.MustCompile(`^/api/0/organizations/[^/]+/projects/[^/]+/releases/[^/]+/files$`)
+	releaseFilesPath = regexp.MustCompile(`^/api/0/organizations/[^/]+/projects/[^/]+/releases/[^/]+/(files|commits|deploys)$`)
 )
 
 // --- logs --------------------------------------------------------------------------------------
@@ -300,10 +300,13 @@ type Release struct {
 	NewIssues  int64      `json:"newIssues"`
 	Files      int64      `json:"files"`
 	// release health, from sessions (nil when the SDK sends none)
-	Sessions          int64    `json:"sessions"`
-	CrashFreeSessions *float64 `json:"crashFreeSessions"`
-	CrashFreeUsers    *float64 `json:"crashFreeUsers"`
-	Adoption          *float64 `json:"adoption"`
+	Sessions          int64      `json:"sessions"`
+	CrashFreeSessions *float64   `json:"crashFreeSessions"`
+	CrashFreeUsers    *float64   `json:"crashFreeUsers"`
+	Adoption          *float64   `json:"adoption"`
+	Commits           int64      `json:"commits"`
+	DeployEnv         *string    `json:"deployEnv"` // latest deploy
+	DeployedAt        *time.Time `json:"deployedAt"`
 }
 
 // listReleases: ?project=slug &offset=n, most recently active first.
@@ -322,7 +325,9 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 			       h.started,
 			       CASE WHEN h.started > 0 THEN 100 * (1 - LEAST(h.crashed, h.started)::float8 / h.started) END,
 			       CASE WHEN u.users > 0 THEN 100 * (1 - u.crashed::float8 / u.users) END,
-			       CASE WHEN t.started > 0 THEN 100 * LEAST(h.started24, t.started)::float8 / t.started END
+			       CASE WHEN t.started > 0 THEN 100 * LEAST(h.started24, t.started)::float8 / t.started END,
+			       (SELECT count(*) FROM release_commits c WHERE c.project_id = rl.project_id AND c.release = rl.version),
+			       d.environment, d.finished_at
 			FROM releases rl JOIN projects p ON p.id = rl.project_id
 			LEFT JOIN LATERAL (
 				SELECT COALESCE(sum(rs.started), 0) AS started, COALESCE(sum(rs.crashed), 0) AS crashed,
@@ -337,6 +342,10 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 				SELECT COALESCE(sum(rs.started), 0) AS started FROM release_sessions rs
 				WHERE rs.project_id = rl.project_id AND rs.hour >= now() - interval '24 hours'
 			) t ON true
+			LEFT JOIN LATERAL (
+				SELECT environment, finished_at FROM deploys d WHERE d.project_id = rl.project_id AND d.release = rl.version
+				ORDER BY finished_at DESC LIMIT 1
+			) d ON true
 			WHERE ($1 = '' OR p.slug = $1)
 			ORDER BY COALESCE(rl.last_event, rl.created_at) DESC LIMIT `+strconv.Itoa(pageSize)+` OFFSET $2`, project, offset)
 		if err != nil {
