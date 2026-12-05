@@ -6,6 +6,7 @@ import { FeedbackPage } from "./pages/Feedback";
 import { ProjectsPage } from "./pages/Projects";
 import { AlertsPage } from "./pages/Alerts";
 import { LogsPage } from "./pages/Logs";
+import { MetricsPage } from "./pages/Metrics";
 import { ReleaseDetailPage, ReleasesPage } from "./pages/Releases";
 import { InvitePage } from "./pages/Invite";
 import { SettingsPage } from "./pages/Settings";
@@ -86,7 +87,7 @@ function safeDecode(s: string): string {
   try { return decodeURIComponent(s); } catch { return s; }
 }
 
-const SECTIONS = new Set(["issues", "feedback", "performance", "traces", "logs", "monitors", "releases", "projects", "alerts", "settings", "account", "admin"]);
+const SECTIONS = new Set(["issues", "feedback", "performance", "traces", "logs", "metrics", "monitors", "releases", "projects", "alerts", "settings", "account", "admin"]);
 // Sections that can be scoped to one project: /<project>/<section>.
 const PROJECT_SECTIONS = new Set(["issues", "feedback", "performance", "logs", "monitors", "releases"]);
 
@@ -232,6 +233,8 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
     page = rest[1] ? <MonitorDetailPage org={org.slug} id={rest[1]} role={org.role} /> : <MonitorsPage org={org.slug} role={org.role} project={scoped} />;
   } else if (section === "feedback") {
     page = <FeedbackPage org={org.slug} search={pageSearch} canEdit={org.role !== "viewer"} isAdmin={isAdmin} />;
+  } else if (section === "metrics") {
+    page = <MetricsPage org={org.slug} search={pageSearch} />;
   } else if (section === "logs") {
     page = <LogsPage org={org.slug} search={pageSearch} />;
   } else if (section === "releases" && rest[1] && rest[2]) {
@@ -265,6 +268,7 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
           <a className={section === "feedback" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/feedback`)}>Feedback</a>
           <a className={section === "performance" || section === "traces" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/performance`)}>Performance</a>
           <a className={section === "logs" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/logs`)}>Logs</a>
+          <a className={section === "metrics" ? "active" : ""} {...linkProps(`${prefix}/metrics`)}>Metrics</a>
           <a className={section === "monitors" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/monitors`)}>Monitors</a>
           <a className={section === "releases" ? "active" : ""} {...linkProps(`${prefix}${projectPrefix}/releases`)}>Releases</a>
           <a className={section === "projects" ? "active" : ""} {...linkProps(`${prefix}/projects`)}>Projects</a>

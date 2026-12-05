@@ -55,3 +55,35 @@ export function Empty({ title, children }: { title: string; children?: React.Rea
     </div>
   );
 }
+
+/** Lines over time, one per series; gaps where a value is missing. */
+export function LineChart({ series, height = 160, label, format }: {
+  series: { name: string; values: (number | null)[] }[]; height?: number; label: string; format: (n: number) => string;
+}) {
+  const all = series.flatMap((s) => s.values.filter((v): v is number => v !== null));
+  if (all.length === 0) return <p className="muted small">No data in this period.</p>;
+  const max = Math.max(...all, 0);
+  const min = Math.min(...all, 0);
+  const span = max - min || 1;
+  const n = Math.max(2, ...series.map((s) => s.values.length));
+  const x = (i: number) => (i / (n - 1)) * 100;
+  const y = (v: number) => height - 4 - ((v - min) / span) * (height - 8);
+  return (
+    <div className="line-chart">
+      <div className="line-axis muted small"><span>{format(max)}</span><span>{format(min)}</span></div>
+      <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" height={height} role="img" aria-label={label}>
+        {series.map((s, si) => {
+          let d = "";
+          s.values.forEach((v, i) => {
+            if (v === null) return;
+            const prev = i > 0 ? s.values[i - 1] : null;
+            d += `${prev === null || i === 0 ? "M" : "L"}${x(i).toFixed(2)},${y(v).toFixed(2)} `;
+          });
+          const dots = s.values.map((v, i) => (v !== null && (i === 0 || s.values[i - 1] === null) && (i === s.values.length - 1 || s.values[i + 1] === null)
+            ? <circle key={i} cx={x(i)} cy={y(v)} r={1.2} className={`series-${si % 10}`} /> : null));
+          return <g key={s.name}><path d={d} className={`series-${si % 10}`} vectorEffect="non-scaling-stroke" />{dots}</g>;
+        })}
+      </svg>
+    </div>
+  );
+}

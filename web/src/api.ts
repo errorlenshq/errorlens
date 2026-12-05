@@ -242,6 +242,9 @@ export const api = {
     request<PageLoad[]>("GET", `/organizations/${org}/web-vitals/pageloads${qs(p)}`),
   insights: (org: string, module: InsightModule, p: { period?: string; project?: string; system?: string; group?: string; sort?: string }) =>
     request<Insights>("GET", `/organizations/${org}/insights/${module}${qs(p)}`),
+  metrics: (org: string, project?: string) => request<MetricName[]>("GET", `/organizations/${org}/metrics${qs({ project })}`),
+  metricQuery: (org: string, p: { name: string; agg?: string; groupBy?: string; filter?: string; project?: string; period?: string }) =>
+    request<MetricResult>("GET", `/organizations/${org}/metrics/query${qs(p)}`),
   monitors: (org: string) => request<Monitor[]>("GET", `/organizations/${org}/monitors`),
   monitor: (org: string, id: string, before?: string) =>
     request<{ monitor: Monitor; checkins: CheckIn[] }>("GET", `/organizations/${org}/monitors/${id}${qs({ before })}`),
@@ -359,4 +362,10 @@ export interface Insights {
   systems: string[];
   groups: (SpanTotals & { group: string; system: string })[];
   transactions: (SpanTotals & { transaction: string; sampleTrace: string })[];
+}
+
+export interface MetricName { project: string; name: string; type: "c" | "g" | "d"; unit: string; lastSeen: string }
+export interface MetricResult {
+  unit: string; type: string; tagKeys: string[];
+  series: { group: string; value: number | null; points: { time: string; value: number | null }[] }[];
 }

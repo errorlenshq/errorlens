@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/errorlenshq/errorlens/internal/custommetrics"
 	"github.com/errorlenshq/errorlens/internal/metrics"
 	"golang.org/x/time/rate"
 	"io"
@@ -55,6 +56,7 @@ type Handler struct {
 	limiter *auth.Limiter
 	// Sessions have their own, larger allowance: one arrives with every app start or page load.
 	sessionLimiter *auth.Limiter
+	metricLimiter  *auth.Limiter
 
 	mu        sync.Mutex
 	cache     map[string]cachedKey // public key -> project
@@ -100,6 +102,7 @@ func NewHandler(d *db.DB, log *slog.Logger) *Handler {
 		Log:            log,
 		limiter:        auth.NewLimiter(10*time.Millisecond, 1000),
 		sessionLimiter: auth.NewLimiter(2*time.Millisecond, 10000),
+		metricLimiter:  auth.NewLimiter(5*time.Millisecond, 2000),
 		cache:          map[string]cachedKey{},
 	}
 }
@@ -191,6 +194,7 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 	var logRecords []logs.Record
 	var transactions []perf.Transaction
 	var sessions []*sessionCounts
+	var points []custommetrics.Point
 	now := time.Now().UTC()
 	for _, it := range env.Items {
 		switch it.Type {
@@ -260,6 +264,10 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			for _, c := range parseSessionAggregates(it.Payload, now) {
 				sessions = append(sessions, &c)
 			}
+		case "statsd", "metric_buckets":
+			if it.Type == "statsd" && len(points) < 5000 && h.metricLimiter.Allow(key.ProjectID.String()) {
+				points = append(points, custommetrics.ParseStatsd(it.Payload, now, scrub.New(key.Scrub))...)
+			}
 		case "log":
 			recs, err := logs.ParseEnvelopeItem(it.Payload)
 			if err != nil {
@@ -281,6 +289,14 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			h.Log.Error("ingest: store sessions", "err", err)
 		} else {
 			countSessions(len(sessions))
+		}
+	}
+	// metrics, like sessions, are kept even when the envelope's events are over a limit
+	if points = custommetrics.Limit(key.ProjectID, points); len(points) > 0 {
+		if err := custommetrics.Enqueue(r.Context(), h.DB, key.OrgID, key.ProjectID, points); err != nil {
+			h.Log.Error("ingest: enqueue metrics", "err", err)
+		} else {
+			metrics.IngestItems.WithLabelValues("metric", "accepted").Add(float64(len(points)))
 		}
 	}
 	if !h.allow(w, key, len(events)) {

@@ -514,3 +514,31 @@ button.small { font-size: 0.8rem; padding: 5px 12px; }
 .page-head .segmented { flex-wrap: wrap; }
 .insight-table th { white-space: nowrap; }
 .insight-table td.nowrap { white-space: nowrap; }
+
+/* --- line charts ---------------------------------------------------------------- */
+.line-chart { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: stretch; }
+.line-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: right; font-variant-numeric: tabular-nums; }
+.line-chart svg { width: 100%; overflow: visible; }
+.line-chart path { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.series-0 { stroke: #4f46e5; fill: #4f46e5; } .series-1 { stroke: #0d9488; fill: #0d9488; }
+.series-2 { stroke: #d97706; fill: #d97706; } .series-3 { stroke: #db2777; fill: #db2777; }
+.series-4 { stroke: #2563eb; fill: #2563eb; } .series-5 { stroke: #65a30d; fill: #65a30d; }
+.series-6 { stroke: #9333ea; fill: #9333ea; } .series-7 { stroke: #dc2626; fill: #dc2626; }
+.series-8 { stroke: #0891b2; fill: #0891b2; } .series-9 { stroke: #78716c; fill: #78716c; }
+.line-chart path.series-0, .line-chart path[class^="series-"] { fill: none; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.swatch.series-0 { background: #4f46e5; } .swatch.series-1 { background: #0d9488; } .swatch.series-2 { background: #d97706; }
+.swatch.series-3 { background: #db2777; } .swatch.series-4 { background: #2563eb; } .swatch.series-5 { background: #65a30d; }
+.swatch.series-6 { background: #9333ea; } .swatch.series-7 { background: #dc2626; } .swatch.series-8 { background: #0891b2; }
+.swatch.series-9 { background: #78716c; }
+@media (prefers-color-scheme: dark) {
+  .series-0 { stroke: #818cf8; fill: #818cf8; } .swatch.series-0 { background: #818cf8; }
+  .series-1 { stroke: #2dd4bf; fill: #2dd4bf; } .swatch.series-1 { background: #2dd4bf; }
+  .series-2 { stroke: #fbbf24; fill: #fbbf24; } .swatch.series-2 { background: #fbbf24; }
+}
+.metrics-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+.metrics-list { display: flex; flex-direction: column; gap: 2px; max-height: 70vh; overflow: auto; }
+.metrics-list button { text-align: left; padding: 6px 8px; border-radius: 6px; }
+.metrics-list button.on { background: var(--surface); outline: 1px solid var(--border); }
+.metrics-list .type { font-size: 0.7rem; text-transform: uppercase; margin-left: 6px; }
+@media (max-width: 800px) { .metrics-layout { grid-template-columns: 1fr; } }

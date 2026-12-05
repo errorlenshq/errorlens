@@ -440,7 +440,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] Performance issues detected from spans: N+1 queries, slow DB queries, consecutive HTTP calls,
   large payloads, render-blocking assets. (Database spans in our own SDKs are SDK work.)
 - [x] Insights views: database queries, outgoing HTTP, caches, queues, LLM/AI calls (tokens, cost, latency). (Cost as reported by the SDK.)
-- [ ] Custom metrics (counters, gauges, distributions) with alerting.
+- [x] Custom metrics (counters, gauges, distributions) with tags, in both SDKs. (Alerting on them comes with metric alerts in 16.5.)
 - [ ] Session replay (rrweb-based, privacy masking on by default) linked from errors.
 - [ ] Profiling (sampling profiles from SDKs), flame graphs, linked to slow transactions.
 - [ ] Deploy and commit tracking; suspect commits; source-code links from stack frames.
