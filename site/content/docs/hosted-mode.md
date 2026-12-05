@@ -19,7 +19,7 @@ ERRORLENS_SIGNUP_ENABLED=true
 ERRORLENS_FREE_EVENT_QUOTA=5000
 ```
 
-Anyone can then create an account and an organization. New organizations get the free monthly quota; the instance admin can change an organization's plan, create custom plans, and suspend organizations in the [admin panel](/docs/admin-panel/). Configure [email](/docs/configuration/#email) too, so sign-ups can confirm their address and reset passwords.
+Anyone can then create an account and an organization. New organizations get the free monthly quota; to give an organization another limit, set its `plan` and `monthly_event_quota` (NULL for no limit) in the `organizations` table. Configure [email](/docs/configuration/#email) too, so sign-ups can confirm their address and reset passwords.
 
 ## Organization subdomains
 

@@ -32,15 +32,16 @@ if [ "$MODE" = "--local" ]; then
   docker save "$IMAGE" | gzip -1 | ssh "$HOST" 'gunzip | docker load'
 fi
 
-# The website is static: build it here and copy the files.
-(cd "$ROOT/site" && npm ci --silent && npm run build --silent)
+# The website and admin panel: built here, streamed over SSH like the server image.
+SITE_REV=$(git -C "$ROOT" rev-parse --short HEAD)
+SITE_IMAGE="errorlens-site:$SITE_REV"
+docker buildx build --platform linux/amd64 -t "$SITE_IMAGE" --load "$ROOT/site"
+docker save "$SITE_IMAGE" | gzip -1 | ssh "$HOST" 'gunzip | docker load'
 
-ssh "$HOST" 'mkdir -p /srv/errorlens/site && chmod 700 /srv/errorlens && chmod 755 /srv/errorlens/site'
+ssh "$HOST" 'mkdir -p /srv/errorlens && chmod 700 /srv/errorlens && rm -rf /srv/errorlens/site /srv/errorlens/site.Caddyfile'
 scp -q "$DIR/docker-compose.yml" "$HOST:/srv/errorlens/docker-compose.yml"
 scp -q "$DIR/errorlens.caddy" "$HOST:/srv/errorlens/errorlens.caddy"
-scp -q "$DIR/site.Caddyfile" "$HOST:/srv/errorlens/site.Caddyfile"
-rsync -a --delete "$ROOT/site/out/" "$HOST:/srv/errorlens/site/"
-ssh "$HOST" EDGE_NETWORK="$EDGE_NETWORK" IMAGE="$IMAGE" PULL="$PULL" EDGE_CADDY="$EDGE_CADDY" EDGE_CONFIG="$EDGE_CONFIG" 'bash -s' <<'REMOTE'
+ssh "$HOST" EDGE_NETWORK="$EDGE_NETWORK" IMAGE="$IMAGE" SITE_IMAGE="$SITE_IMAGE" PULL="$PULL" EDGE_CADDY="$EDGE_CADDY" EDGE_CONFIG="$EDGE_CONFIG" 'bash -s' <<'REMOTE'
 set -euo pipefail
 cd /srv/errorlens
 if [ ! -f .env ]; then
@@ -53,11 +54,18 @@ if [ ! -f .env ]; then
   echo "created /srv/errorlens/.env (back up ERRORLENS_ENCRYPTION_KEY)"
 fi
 # Record which image runs, so a plain `docker compose up -d` keeps it.
-grep -vE '^(ERRORLENS_IMAGE|EDGE_NETWORK)=' .env > .env.tmp || true
+grep -vE '^(ERRORLENS_IMAGE|SITE_IMAGE|EDGE_NETWORK)=' .env > .env.tmp || true
 echo "ERRORLENS_IMAGE=$IMAGE" >> .env.tmp
+echo "SITE_IMAGE=$SITE_IMAGE" >> .env.tmp
+# The admin panel's secret path and key: generated once, never leave the server (see admin.txt).
+if ! grep -q '^ADMIN_PATH=' .env.tmp; then
+  echo "ADMIN_PATH=ops-$(openssl rand -hex 12)" >> .env.tmp
+  echo "ADMIN_SECRET=$(openssl rand -hex 32)" >> .env.tmp
+fi
 echo "EDGE_NETWORK=$EDGE_NETWORK" >> .env.tmp
 mv .env.tmp .env && chmod 600 .env
-docker compose up -d --pull "$PULL"
+docker compose up -d --pull "$PULL" errorlens-db errorlens
+docker compose up -d --pull never errorlens-site
 for i in $(seq 1 30); do
   docker exec errorlens /usr/local/bin/errorlens version >/dev/null 2>&1 && break; sleep 2
 done
@@ -79,4 +87,5 @@ if ! cmp -s errorlens.caddy "$EDGE_CONFIG/errorlens.caddy"; then
   echo "route installed; restarted $EDGE_CADDY"
 fi
 docker compose ps
+echo "admin panel: https://errorlens.io/$(grep '^ADMIN_PATH=' .env | cut -d= -f2)/  (create an account: docker exec -it errorlens-site node scripts/admin-account.ts create you@example.com)"
 REMOTE

@@ -174,9 +174,10 @@ func TestAuthorizationMatrix(t *testing.T) {
 			t.Errorf("%s billing = %d, want 403", p.name, code)
 		}
 	}
-	// Instance administration belongs to the instance administrator only.
-	for _, p := range who[1:] {
-		if code, _, _ := p.c.do("GET", "/api/0/admin/organizations", nil); code != 403 && code != 401 {
+	// The server has no instance administration API at all (the operator panel lives on the website), not even
+	// for the first account.
+	for _, p := range who {
+		if code, _, _ := p.c.do("GET", "/api/0/admin/organizations", nil); code != 404 && code != 401 {
 			t.Errorf("%s instance admin = %d", p.name, code)
 		}
 	}

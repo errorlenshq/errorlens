@@ -97,45 +97,6 @@ func TestSignupQuotaAndAdmin(t *testing.T) {
 		t.Fatalf("billing = %s", body)
 	}
 
-	// A signed-up user is not an instance admin.
-	if code, _ := a.req("GET", "/api/0/admin/organizations", nil, nil); code != 403 {
-		t.Fatalf("non-admin console access = %d", code)
-	}
-	// Promote and raise the quota via the console.
-	a.db.Pool.Exec(context.Background(), `UPDATE users SET is_superuser = true`)
-	_, body = a.req("GET", "/api/0/admin/organizations", nil, nil)
-	var orgs []struct {
-		ID   string
-		Plan string
-	}
-	json.Unmarshal(body, &orgs)
-	if len(orgs) != 1 || orgs[0].Plan != "free" {
-		t.Fatalf("admin orgs = %s", body)
-	}
-	// Hosted mode: plans come from a catalog and set their own quota.
-	_, body = a.req("GET", "/api/0/admin/plans", nil, nil)
-	if !strings.Contains(string(body), `"hosted":true`) || !strings.Contains(string(body), `"id":"free","label":"Free","quota":3`) ||
-		strings.Contains(string(body), `"unlimited"`) || strings.Contains(string(body), `"self-hosted"`) || strings.Contains(string(body), `"quota":null`) {
-		t.Fatalf("hosted plans = %s", body)
-	}
-	if code, _ := a.req("PUT", "/api/0/admin/organizations/"+orgs[0].ID, map[string]any{"plan": "unlimited"}, nil); code != 400 {
-		t.Fatalf("unlimited plan on the hosted service = %d", code)
-	}
-	if code, _ := a.req("PUT", "/api/0/admin/organizations/"+orgs[0].ID, map[string]any{"plan": "team"}, nil); code != 400 {
-		t.Fatalf("unknown plan = %d", code)
-	}
-	if code, _ := a.req("PUT", "/api/0/admin/organizations/"+orgs[0].ID, map[string]any{"plan": "self-hosted"}, nil); code != 400 {
-		t.Fatalf("self-hosted plan on the hosted service = %d", code)
-	}
-	// a quota sent along is ignored: the plan decides (and no quota can be removed)
-	if code, _ := a.req("PUT", "/api/0/admin/organizations/"+orgs[0].ID, map[string]any{"plan": "free", "quota": nil}, nil); code != 200 {
-		t.Fatalf("admin update = %d", code)
-	}
-	var quota *int64
-	a.db.Pool.QueryRow(context.Background(), `SELECT monthly_event_quota FROM organizations WHERE id = $1`, orgs[0].ID).Scan(&quota)
-	if quota == nil || *quota != 3 {
-		t.Fatalf("free plan quota = %v", quota)
-	}
 	// Second org for the same user gets a unique slug.
 	code, body = a.req("POST", "/api/0/organizations", map[string]string{"name": "Ana Co"}, nil)
 	if code != 201 || !strings.Contains(string(body), `"slug":"ana-co-2"`) {
@@ -153,22 +114,11 @@ func TestSignupDisabledBySelfHostedDefault(t *testing.T) {
 func TestSelfHostedPlanHasNoLimit(t *testing.T) {
 	a := newCloudApp(t, map[string]string{}, nil)
 	a.req("POST", "/api/0/setup", map[string]string{"email": "o@example.com", "password": "a long password!", "organizationName": "Acme"}, nil)
-	_, body := a.req("GET", "/api/0/admin/plans", nil, nil)
-	if !strings.Contains(string(body), `"hosted":false`) || !strings.Contains(string(body), `"plans":[{"id":"self-hosted","label":"Self-hosted","quota":null`) {
-		t.Fatalf("self-hosted plans = %s", body)
-	}
-	var orgID string
-	a.db.Pool.QueryRow(context.Background(), `SELECT id::text FROM organizations`).Scan(&orgID)
-	if code, _ := a.req("PUT", "/api/0/admin/organizations/"+orgID, map[string]any{"plan": "free"}, nil); code != 400 {
-		t.Fatalf("free plan on a self-hosted server = %d", code)
-	}
-	if code, _ := a.req("PUT", "/api/0/admin/organizations/"+orgID, map[string]any{"plan": "self-hosted", "quota": 10}, nil); code != 200 {
-		t.Fatalf("self-hosted plan = %d", code)
-	}
+	var plan string
 	var quota *int64
-	a.db.Pool.QueryRow(context.Background(), `SELECT monthly_event_quota FROM organizations WHERE id = $1`, orgID).Scan(&quota)
-	if quota != nil {
-		t.Fatalf("self-hosted org got quota %d", *quota)
+	a.db.Pool.QueryRow(context.Background(), `SELECT plan, monthly_event_quota FROM organizations`).Scan(&plan, &quota)
+	if plan != "self-hosted" || quota != nil {
+		t.Fatalf("self-hosted org: plan %q quota %v", plan, quota)
 	}
 }
 

@@ -159,45 +159,6 @@ export type BillingInfo = {
 };
 export type Session = { id: string; createdAt: string; lastSeenAt: string; ip: string; userAgent: string; current: boolean };
 
-export type AdminPlan = { id: string; label: string; quota: number | null; note: string; custom: boolean; orgs: number };
-export type AdminOrg = {
-  id: string; name: string; slug: string; plan: string; quota: number | null; billingStatus: string; members: number; projects: number;
-  usedThisMonth: number; createdAt: string; suspendedAt: string | null; suspendedReason: string; deletedAt: string | null;
-};
-export type AdminDay = { day: string; accepted: number; dropped: number };
-export type AdminOverview = {
-  counts: Record<string, number>;
-  days: AdminDay[];
-  database: { bytes: number; tables: { name: string; bytes: number }[] };
-  server: {
-    version: string; commit: string; publicUrl: string; hosted: boolean; signupEnabled: boolean; tenantDomain: string;
-    email: boolean; emailProvider: string; billing: boolean; sso: string;
-  };
-};
-export type AdminUser = {
-  id: string; email: string; name: string; isSuperuser: boolean; emailVerified: boolean; mfaEnabled: boolean; sso: boolean;
-  disabledAt: string | null; organizations: number; lastSeen: string | null; createdAt: string;
-};
-export type AdminUserDetail = {
-  user: AdminUser;
-  organizations: { orgId: string; name: string; slug: string; role: string; joinedAt: string }[];
-  sessions: { createdAt: string; lastSeen: string; ip: string; userAgent: string }[];
-};
-export type AdminOrgDetail = {
-  organization: AdminOrg;
-  members: { userId: string; email: string; name: string; role: string; disabled: boolean }[];
-  projects: { id: string; name: string; slug: string; platform: string; createdAt: string }[];
-  days: AdminDay[];
-};
-export type AdminJobs = {
-  kinds: { kind: string; pending: number; running: number; failed: number; oldestPending: string | null }[];
-  failed: { id: number; kind: string; attempts: number; lastError: string; runAt: string; createdAt: string }[];
-};
-export type AdminAuditEntry = {
-  id: number; action: string; target: string; ip: string; actor: string | null; organization: string | null; orgId: string | null;
-  data: Record<string, unknown>; createdAt: string;
-};
-export type PlanInput = { id?: string; label: string; quota: number | null; note: string };
 
 export type TxSummary = { name: string; project: string; op: string; count: number; p50: number; p95: number; avg: number; failureRate: number; perMinute: number };
 export type TxRow = { id: string; traceId: string; name: string; project: string; op: string; status: string; start: string; durationMs: number; release: string; environment: string; tags: Record<string, string> };
@@ -338,32 +299,6 @@ export const api = {
   saveMonitor: (org: string, b: Partial<Monitor>, id?: string) =>
     request<{ id: string }>(id ? "PUT" : "POST", `/organizations/${org}/monitors${id ? `/${id}` : ""}`, b),
   deleteMonitor: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/monitors/${id}`),
-  adminOverview: () => request<AdminOverview>("GET", "/admin/overview"),
-  adminOrgs: (q = "") => request<AdminOrg[]>("GET", `/admin/organizations${qs({ q })}`),
-  adminOrg: (id: string) => request<AdminOrgDetail>("GET", `/admin/organizations/${id}`),
-  adminSuspendOrg: (id: string, suspended: boolean, reason = "") =>
-    request<void>("POST", `/admin/organizations/${id}/suspend`, { suspended, reason }),
-  adminDeleteOrg: (id: string, confirm: string, password: string) =>
-    request<void>("POST", `/admin/organizations/${id}/delete`, { confirm, password }),
-  adminUsers: (q = "", filter = "") => request<AdminUser[]>("GET", `/admin/users${qs({ q, filter })}`),
-  adminUser: (id: string) => request<AdminUserDetail>("GET", `/admin/users/${id}`),
-  adminUpdateUser: (id: string, b: { disabled?: boolean; isSuperuser?: boolean; emailVerified?: boolean; password?: string }) =>
-    request<void>("PUT", `/admin/users/${id}`, b),
-  adminLogoutUser: (id: string) => request<void>("POST", `/admin/users/${id}/logout`, {}),
-  adminResetUser2FA: (id: string) => request<void>("POST", `/admin/users/${id}/reset-2fa`, {}),
-  adminDeleteUser: (id: string, password: string) => request<void>("POST", `/admin/users/${id}/delete`, { password }),
-  adminCreatePlan: (p: PlanInput) => request<{ id: string }>("POST", "/admin/plans", p),
-  adminUpdatePlan: (id: string, p: PlanInput) => request<void>("PUT", `/admin/plans/${id}`, p),
-  adminDeletePlan: (id: string) => request<void>("DELETE", `/admin/plans/${id}`),
-  adminJobs: () => request<AdminJobs>("GET", "/admin/jobs"),
-  adminRetryJobs: (id = 0) => request<{ count: number }>("POST", "/admin/jobs/retry", { id }),
-  adminDiscardJobs: (id = 0) => request<{ count: number }>("POST", "/admin/jobs/discard", { id }),
-  adminAudit: (q = "", action = "", before = 0) =>
-    request<AdminAuditEntry[]>("GET", `/admin/audit-log${qs({ q, action, before: before || undefined })}`),
-  adminUpdateOrg: (id: string, plan: string) => request<{ ok: boolean }>("PUT", `/admin/organizations/${id}`, { plan }),
-  adminPlans: () => request<{ hosted: boolean; plans: AdminPlan[] }>("GET", "/admin/plans"),
-  adminEmail: () => request<{ enabled: boolean; provider: string; from: string }>("GET", "/admin/email"),
-  adminEmailTest: (to: string) => request<{ sent: boolean; to: string }>("POST", "/admin/email/test", { to }),
   logout: () => request<void>("POST", "/auth/logout", {}),
   closeAccount: (password: string) => request<void>("POST", "/auth/account/close", { password }),
   deleteOrg: (org: string, confirm: string, password: string) => request<void>("POST", `/organizations/${org}/delete`, { confirm, password }),

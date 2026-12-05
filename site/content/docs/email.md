@@ -24,7 +24,7 @@ After setting the variables, send yourself a test email:
 docker compose -f deploy/docker-compose.yml exec errorlens errorlens email-test --to you@example.com
 ```
 
-Signed in as an instance administrator, you can also use **Admin → Email → Send test email**. A failed send shows the provider's reason, such as an unverified sender or a wrong key.
+A failed send prints the provider's reason, such as an unverified sender or a wrong key.
 
 ## SMTP
 

@@ -14,7 +14,6 @@ import { InvitePage } from "./pages/Invite";
 import { SettingsPage } from "./pages/Settings";
 import { LoginPage, ResetPasswordPage, SignupPage, VerifyEmailPage } from "./pages/Auth";
 import { AccountPage } from "./pages/Account";
-import { AdminPage } from "./pages/Admin";
 import { PerformancePage, TracePage } from "./pages/Performance";
 import { MonitorDetailPage, MonitorsPage } from "./pages/Monitors";
 import { base, configureTenant, goToOrg, hostKind, linkProps, mainUrl, navigate, orgUrl, safeNext, setProjectRoute, tenantOrg, useLocation } from "./router";
@@ -92,7 +91,7 @@ function safeDecode(s: string): string {
   try { return decodeURIComponent(s); } catch { return s; }
 }
 
-const SECTIONS = new Set(["issues", "feedback", "performance", "traces", "logs", "metrics", "dashboards", "replays", "profiles", "monitors", "releases", "projects", "alerts", "settings", "account", "admin"]);
+const SECTIONS = new Set(["issues", "feedback", "performance", "traces", "logs", "metrics", "dashboards", "replays", "profiles", "monitors", "releases", "projects", "alerts", "settings", "account"]);
 // Sections that can be scoped to one project: /<project>/<section>.
 const PROJECT_SECTIONS = new Set(["issues", "feedback", "performance", "logs", "monitors", "releases"]);
 
@@ -228,8 +227,6 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
     page = <ProjectsPage org={org} />;
   } else if (section === "account") {
     page = <AccountPage user={session.user} canCreateOrg={session.user.isSuperuser || session.signupEnabled} onChanged={onLogout} org={org.slug} />;
-  } else if (section === "admin" && session.user.isSuperuser) {
-    page = <AdminPage me={session.user.id} />;
   } else if (section === "performance") {
     page = <><PerformancePage org={org.slug} search={pageSearch} /><SLOsSection org={org.slug} canEdit={org.role !== "viewer"} /></>;
   } else if (section === "traces" && rest[1]) {
@@ -306,7 +303,6 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
           </span>
         )}
         <div className="spacer" />
-        {session.user.isSuperuser && <a className={`nav-extra ${section === "admin" ? "active" : ""}`} {...linkProps(`${prefix}/admin`)}>Admin</a>}
         <a className="muted user-email" {...linkProps(`${prefix}/account`)}>{session.user.email}</a>
         <button className="ghost" onClick={logout}>Sign out</button>
       </header>

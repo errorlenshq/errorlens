@@ -5,7 +5,6 @@
 #   /srv/errorlens/docker-compose.yml   this file
 #   /srv/errorlens/.env                 POSTGRES_PASSWORD, ERRORLENS_ENCRYPTION_KEY, ...
 #   /srv/errorlens/pgdata               database files
-#   /srv/errorlens/site                 the built website (site/out)
 #   errorlens.caddy                     copied into the edge Caddy's /config
 name: errorlens
 
@@ -53,15 +52,22 @@ services:
     networks: [default, edge]
     logging: *logging
 
-  # The static website (home, docs, legal) built from site/ by deploy.sh.
+  # The website (home, docs, legal) and the operator's admin panel, built from site/ by deploy.sh.
+  # The panel is off until ADMIN_PATH and ADMIN_SECRET are set in .env; it reads the ErrorLens database.
   errorlens-site:
-    image: caddy:2-alpine
+    image: ${SITE_IMAGE:-errorlens-site:latest}
     container_name: errorlens-site
     restart: unless-stopped
-    volumes:
-      - ./site.Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./site:/srv/site:ro
-    networks: [edge]
+    depends_on:
+      errorlens-db: { condition: service_healthy }
+    environment:
+      ADMIN_PATH: ${ADMIN_PATH:-}
+      ADMIN_SECRET: ${ADMIN_SECRET:-}
+      ADMIN_DATABASE_URL: postgres://errorlens:${POSTGRES_PASSWORD}@errorlens-db:5432/errorlens?sslmode=disable
+      ADMIN_FREE_EVENT_QUOTA: ${ERRORLENS_FREE_EVENT_QUOTA:-5000}
+    read_only: true
+    tmpfs: [/tmp, /app/.next/cache]
+    networks: [default, edge]
     logging: *logging
 
 networks:

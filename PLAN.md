@@ -471,7 +471,10 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] Public status page from uptime monitors (HTML and JSON, monitored URLs kept private).
 - [ ] Mobile/native: ProGuard and dSYM symbolication, minidumps.
 
-### 16.8 Instance admin panel
-- [x] Overview (counts, 30-day usage, database size, server settings), organizations (detail, plan, suspend,
-  delete), users (disable, sign out, reset 2FA, grant/revoke admin, verify email, delete), custom plans,
-  background jobs (retry/discard failed), server-wide audit log. Every change audited.
+### 16.8 Operator admin panel (website, not the server image)
+- [x] Separate operator accounts (password + authenticator code, codes single-use), on a secret path of the
+  Next.js site, talking to Postgres directly. Overview, organizations (plan, suspend, delete), users (set
+  password, disable, sign out, reset 2FA, verify email, delete), custom plans, background jobs, server-wide
+  audit log. Every change audited; deleting and password changes need a fresh code.
+- [x] The ErrorLens server enforces disabled accounts, suspended organizations and plan limits; it has no
+  instance admin pages of its own.
