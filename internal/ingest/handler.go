@@ -247,21 +247,29 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			if h.Monitors != nil && json.Unmarshal(it.Payload, &c) == nil {
 				if err := h.Monitors.RecordCheckIn(r.Context(), key.OrgID, key.ProjectID, c); err != nil {
 					h.Log.Debug("ingest: check-in rejected", "err", err)
+					h.stat(key, "check_in", "invalid", 1)
+				} else {
+					h.stat(key, "check_in", "accepted", 1)
 				}
 			}
 		case "attachment":
 			if a := attachmentFromItem(it); a != nil && key.StoreAttachments && len(attachments) < maxAttachmentsPerItem {
 				attachments = append(attachments, a)
+			} else {
+				h.stat(key, "attachment", "filtered", 1)
 			}
 		case "feedback", "user_report":
 			if fb := feedbackFromItem(it); fb != nil {
 				if _, err := h.saveFeedback(r.Context(), key, fb); err != nil {
 					h.Log.Error("ingest: store feedback", "err", err)
+				} else {
+					h.stat(key, "feedback", "accepted", 1)
 				}
 			}
 		case "session", "sessions":
 			if len(sessions) >= maxSessionItems || !h.sessionLimiter.Allow(key.ProjectID.String()) {
 				metrics.IngestItems.WithLabelValues("session", "rate_limited").Inc()
+				h.stat(key, "session", "rate_limited", 1)
 				continue
 			}
 			if it.Type == "session" {
@@ -274,7 +282,12 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 				sessions = append(sessions, &c)
 			}
 		case "replay_event", "replay_recording":
-			if !key.StoreReplays || !h.replayLimiter.Allow(key.ProjectID.String()) {
+			if !key.StoreReplays {
+				h.stat(key, "replay", "filtered", 1)
+				continue
+			}
+			if !h.replayLimiter.Allow(key.ProjectID.String()) {
+				h.stat(key, "replay", "rate_limited", 1)
 				continue
 			}
 			if it.Type == "replay_event" {
@@ -284,16 +297,20 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			}
 		case "profile":
 			if len(profileList) >= 5 || !h.profileLimiter.Allow(key.ProjectID.String()) {
+				h.stat(key, "profile", "rate_limited", 1)
 				continue
 			}
 			if p, err := profiles.Parse(it.Payload, now); err == nil {
 				profileList = append(profileList, p)
 			} else {
 				h.Log.Debug("ingest: profile rejected", "err", err)
+				h.stat(key, "profile", "invalid", 1)
 			}
 		case "statsd", "metric_buckets":
 			if it.Type == "statsd" && len(points) < 5000 && h.metricLimiter.Allow(key.ProjectID.String()) {
 				points = append(points, custommetrics.ParseStatsd(it.Payload, now, scrub.New(key.Scrub))...)
+			} else {
+				h.stat(key, "metric", "rate_limited", 1)
 			}
 		case "log":
 			recs, err := logs.ParseEnvelopeItem(it.Payload)
@@ -302,6 +319,8 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			logRecords = append(logRecords, recs...)
+		case "client_report":
+			h.clientReport(key, it.Payload)
 		default:
 			if h.Extra != nil && h.Extra(r.Context(), key.OrgID, key.ProjectID, key.Scrub, it) {
 				continue
@@ -316,12 +335,15 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			h.Log.Error("ingest: store sessions", "err", err)
 		} else {
 			countSessions(len(sessions))
+			h.stat(key, "session", "accepted", len(sessions))
 		}
 	}
 	// replays are kept even when the envelope's events are over a limit (they have their own)
 	if replayEvent != nil || len(recordings) > 0 {
 		if err := h.saveReplay(r.Context(), key, replayEvent, recordings); err != nil {
 			h.Log.Error("ingest: store replay", "err", err)
+		} else {
+			h.stat(key, "replay", "accepted", len(recordings))
 		}
 	}
 	// metrics, like sessions, are kept even when the envelope's events are over a limit
@@ -330,9 +352,14 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			h.Log.Error("ingest: enqueue metrics", "err", err)
 		} else {
 			metrics.IngestItems.WithLabelValues("metric", "accepted").Add(float64(len(points)))
+			h.stat(key, "metric", "accepted", len(points))
 		}
 	}
 	if !h.allow(w, key, len(events)) {
+		h.stat(key, "transaction", "rate_limited", len(transactions))
+		h.stat(key, "profile", "rate_limited", len(profileList))
+		h.stat(key, "log", "rate_limited", len(logRecords))
+		h.stat(key, "attachment", "rate_limited", len(attachments))
 		return
 	}
 	for _, p := range profileList {
@@ -340,6 +367,7 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			h.Log.Error("ingest: enqueue profile", "err", err)
 		} else {
 			metrics.IngestItems.WithLabelValues("profile", "accepted").Inc()
+			h.stat(key, "profile", "accepted", 1)
 		}
 	}
 	if len(transactions) > 0 {
@@ -349,6 +377,7 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		metrics.IngestItems.WithLabelValues("transaction", "accepted").Add(float64(len(transactions)))
+		h.stat(key, "transaction", "accepted", len(transactions))
 	}
 	if len(logRecords) > 0 {
 		recs := logs.Clean(logRecords, scrub.New(key.Scrub), time.Now().UTC())
@@ -361,6 +390,7 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		metrics.IngestItems.WithLabelValues("log", "accepted").Add(float64(len(recs)))
+		h.stat(key, "log", "accepted", len(recs))
 	}
 	eventID, _ := env.Header["event_id"].(string)
 	storedID := ""
@@ -382,10 +412,13 @@ func (h *Handler) envelope(w http.ResponseWriter, r *http.Request) {
 		}
 		storedID = id
 	}
+	h.stat(key, "error", "accepted", len(events))
 	// attachments are kept only with an accepted event (not one that was filtered or rate limited)
 	if len(attachments) > 0 && len(events) == 1 {
 		if err := h.saveAttachments(r.Context(), key, storedID, attachments); err != nil {
 			h.Log.Error("ingest: store attachments", "err", err)
+		} else {
+			h.stat(key, "attachment", "accepted", len(attachments))
 		}
 	}
 	ok(w, eventID)
@@ -438,6 +471,7 @@ func (h *Handler) store(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "temporarily unavailable")
 		return
 	}
+	h.stat(key, "error", "accepted", 1)
 	ok(w, id)
 }
 
@@ -449,6 +483,11 @@ func (h *Handler) allow(w http.ResponseWriter, key *projectKey, n int) bool {
 	}
 	refuse := func(reason, limits string, retry int) bool {
 		metrics.IngestItems.WithLabelValues("event", reason).Add(float64(n))
+		if reason == "over_quota" {
+			h.stat(key, "error", "over_quota", n)
+		} else {
+			h.stat(key, "error", "rate_limited", n)
+		}
 		w.Header().Set("Retry-After", strconv.Itoa(retry))
 		w.Header().Set(hdrRateLimits, limits)
 		msg := map[string]string{"rate_limited": "rate limit exceeded", "key_rate_limited": "this DSN key's rate limit is exceeded",
@@ -512,6 +551,7 @@ type keyLimit struct {
 // filtered counts an event dropped by an inbound filter.
 func (h *Handler) filtered(key *projectKey, reason string) {
 	metrics.IngestItems.WithLabelValues("event", "filtered_"+reason).Inc()
+	h.stat(key, "error", "filtered", 1)
 	if h.Meter != nil {
 		h.Meter.Filtered(key.OrgID, 1)
 	}
@@ -708,4 +748,34 @@ func (h *Handler) InvalidateCache() {
 	h.mu.Lock()
 	h.cache = map[string]cachedKey{}
 	h.mu.Unlock()
+}
+
+// stat counts items for the Stats page.
+func (h *Handler) stat(key *projectKey, category, outcome string, n int) {
+	if h.Meter != nil && n > 0 {
+		h.Meter.Outcome(key.OrgID, key.ProjectID, category, outcome, n)
+	}
+}
+
+// clientReport counts what the SDK discarded itself (sampling, its own rate limits, network errors, a full queue).
+func (h *Handler) clientReport(key *projectKey, payload []byte) {
+	var rep struct {
+		Discarded []struct {
+			Category string  `json:"category"`
+			Quantity float64 `json:"quantity"`
+		} `json:"discarded_events"`
+	}
+	if json.Unmarshal(payload, &rep) != nil {
+		return
+	}
+	for i, d := range rep.Discarded {
+		if i >= 50 || d.Quantity <= 0 || d.Quantity > 1e7 {
+			continue
+		}
+		cat := map[string]string{"default": "error", "error": "error", "security": "error", "transaction": "transaction", "span": "span",
+			"log_item": "log", "session": "session", "replay": "replay", "profile": "profile", "profile_chunk": "profile",
+			"attachment": "attachment", "metric_bucket": "metric", "statsd": "metric", "user_report_v2": "feedback", "feedback": "feedback",
+			"monitor": "check_in"}[d.Category]
+		h.stat(key, cat, "client_discarded", int(d.Quantity))
+	}
 }

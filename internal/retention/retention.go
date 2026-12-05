@@ -186,6 +186,9 @@ func Once(ctx context.Context, d *db.DB, now time.Time) error {
 				return err
 			}
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM stats_hourly WHERE hour < $1::timestamptz - interval '90 days'`, now); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM monitor_checkins WHERE started_at < $1::timestamptz - interval '90 days'`, now); err != nil {
 			return err
 		}

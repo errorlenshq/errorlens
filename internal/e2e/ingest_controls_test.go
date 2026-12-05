@@ -88,6 +88,19 @@ func TestInboundFiltersAtIngest(t *testing.T) {
 	if accepted != 2 || filtered != 5 {
 		t.Fatalf("usage accepted=%d filtered=%d, want 2 and 5", accepted, filtered)
 	}
+	// the Stats page: per category and outcome, with what the SDK discarded itself
+	report := "{}\n{\"type\":\"client_report\"}\n{\"discarded_events\":[{\"reason\":\"sample_rate\",\"category\":\"transaction\",\"quantity\":7}]}\n"
+	if code, b := a.req("POST", "/api/"+seq+"/envelope/", []byte(report), map[string]string{"X-ErrorLens-Key": key}); code != 200 {
+		t.Fatalf("client report = %d %s", code, b)
+	}
+	server.Ingest().Meter.Flush(context.Background())
+	_, b := a.req("GET", "/api/0/organizations/acme/stats?period=24h", nil, nil)
+	for _, want := range []string{`{"key":"error","outcome":"accepted","count":2}`, `{"key":"error","outcome":"filtered","count":5}`,
+		`{"key":"transaction","outcome":"client_discarded","count":7}`, `{"key":"web","outcome":"filtered","count":5}`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("stats lack %s: %s", want, b)
+		}
+	}
 }
 
 // A DSN key's own rate limit.

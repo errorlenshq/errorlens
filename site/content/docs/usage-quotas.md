@@ -44,3 +44,13 @@ To make the quota go further:
 ## Rate limits
 
 Separately from the monthly quota, each DSN key accepts bursts of up to 1,000 events, refilling at 100 per second, to protect the service from runaway loops. See [Other languages](/docs/other-sdks/#rate-limits).
+
+## Stats
+
+**Settings → Stats** shows what happened to everything your SDKs sent over the last 24 hours to 90 days, per category (errors, transactions, logs, sessions, replays, profiles, attachments, metrics, feedback, check-ins) and per project:
+
+- **Accepted**: stored.
+- **Filtered**: dropped by inbound filters or project settings (for example replays or attachments turned off).
+- **Rate limited**: over a project, DSN key or server limit, or held back by spike protection.
+- **Over quota**: the organization's monthly quota was used up.
+- **Dropped by SDK**: discarded before sending, by sampling, the SDK's own limits or network errors, as SDKs report it in client reports.

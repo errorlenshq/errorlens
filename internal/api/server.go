@@ -232,6 +232,7 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/replays/{replayID}/recording", s.replayRecording)
 				r.Get("/replays/{replayID}/errors", s.replayErrors)
 				r.Get("/metrics/query", s.queryMetric)
+				r.Get("/stats", s.stats)
 				r.Get("/transactions", s.listTransactions)
 				r.Get("/traces/{traceID}", s.getTrace)
 				r.Get("/monitors", s.listMonitors)

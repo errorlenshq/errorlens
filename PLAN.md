@@ -449,7 +449,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 ### 16.4 Explore and dashboards
 - [ ] Explore: query builder over errors, spans, logs and metrics (group by, aggregates, charts).
 - [ ] Dashboards with custom widgets (from Explore queries), shared per organization.
-- [ ] Stats and usage page (accepted/dropped/filtered by category and project).
+- [x] Stats and usage page (accepted/dropped/filtered by category and project, and what SDKs discarded).
 
 ### 16.5 Alerts and integrations
 - [ ] Metric alerts (error rate, p95, crash-free rate, custom metrics) with warning/critical thresholds.

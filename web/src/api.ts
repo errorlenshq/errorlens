@@ -104,6 +104,12 @@ export type SourceLink = { repository: string; stackRoot: string; sourceRoot: st
 export type Deploy = { id: number; release: string; environment: string; name: string; url: string; startedAt: string | null; finishedAt: string };
 export type Repository = { id: string; name: string; url: string; provider: string };
 export type CodeMapping = { id: string; project: string; repositoryId: string; repository: string; stackRoot: string; sourceRoot: string; branch: string };
+export type StatsData = {
+  period: string; bucket: "hour" | "day";
+  series: { key: string; outcome: string; count: number }[];
+  categories: { key: string; outcome: string; count: number }[];
+  projects: { key: string; outcome: string; count: number }[];
+};
 export type HealthPeriod = "24h" | "7d" | "14d" | "30d" | "90d";
 export type ReleaseHealth = {
   release: string; project: string; period: HealthPeriod; newIssues: number;
@@ -369,6 +375,8 @@ export const api = {
   saveCodeMapping: (org: string, b: Omit<CodeMapping, "id" | "repository">, id?: string) =>
     request<CodeMapping>(id ? "PUT" : "POST", `/organizations/${org}/code-mappings${id ? `/${id}` : ""}`, b),
   deleteCodeMapping: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/code-mappings/${id}`),
+  stats: (org: string, f: { period?: string; category?: string; project?: string }) =>
+    request<StatsData>("GET", `/organizations/${org}/stats${qs(f)}`),
   releases: (org: string, project?: string, offset?: number) =>
     request<Release[]>("GET", `/organizations/${org}/releases${qs({ project, offset })}`),
   releaseHealth: (org: string, project: string, release: string, period: HealthPeriod, environment?: string) =>

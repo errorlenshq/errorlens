@@ -25,6 +25,9 @@ type Meter struct {
 	pending map[key]*counts
 	state   map[uuid.UUID]*orgState
 	hourly  map[uuid.UUID]*hourCount
+
+	statsMu sync.Mutex
+	stats   map[statKey]int64
 }
 
 type key struct {
@@ -180,6 +183,9 @@ func (m *Meter) orgState(ctx context.Context, org uuid.UUID) *orgState {
 
 // Flush writes pending counters.
 func (m *Meter) Flush(ctx context.Context) error {
+	if err := m.flushStats(ctx); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	batch := m.pending
 	m.pending = map[key]*counts{}
