@@ -86,6 +86,7 @@ function describe(e: ActivityEntry, members: Map<string, string>): string {
   const d = e.data as Record<string, unknown>;
   switch (e.kind) {
     case "status": {
+      if (d.status === "resolved" && d.inCommit) return `resolved it in commit ${String(d.inCommit).slice(0, 7)}${d.release ? ` (${d.release})` : ""}`;
       if (d.status === "resolved") return d.inNextRelease ? `resolved it in the release after ${d.inNextRelease}` : "resolved it";
       if (d.status === "unresolved") return "marked it unresolved";
       const until: string[] = [];
@@ -109,6 +110,8 @@ function describe(e: ActivityEntry, members: Map<string, string>): string {
       const n = Number(d.count ?? 0);
       return `merged ${n === 1 ? "an issue" : `${n} issues`} into this one`;
     }
+    case "linked":
+      return `linked ${d.externalId || d.url}`;
     case "unmerged":
       return d.from ? `split this out of issue #${d.from}` : `split "${d.title ?? "an issue"}" back out (${d.events ?? 0} ${d.events === 1 ? "event" : "events"})`;
   }

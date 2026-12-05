@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, Attachment, EventDetail, Issue, Payload, SourceLink, SuspectCommit, TagSummary } from "../api";
 import { Activity, IssueControls, MergedIssues, SimilarIssues, statusText } from "./IssueWorkflow";
 import { IssueFeedback } from "./Feedback";
+import { IssueLinks } from "./Integrations";
 import { linkProps, base } from "../router";
 import { Bars, formatCount, Level, TimeAgo } from "../ui";
 
@@ -101,6 +102,7 @@ export function IssueDetailPage({ org, id, role, me }: { org: string; id: number
 
         <aside className="detail-side">
           {commits.suspects.length > 0 && <SuspectCommits list={commits.suspects} />}
+          <IssueLinks org={org} issueId={issue.id} canEdit={canEdit} />
           <section className="card">
             <h2>Tags</h2>
             {tags.length === 0 && <p className="muted">No tags.</p>}

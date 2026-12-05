@@ -122,6 +122,8 @@ export type MetricAlert = {
   comparison: "above" | "below"; warning: number | null; critical: number; windowMinutes: number; channelIds: string[]; enabled: boolean;
   state: "ok" | "warning" | "critical"; lastValue: number | null; lastChecked: string | null; changedAt: string | null;
 };
+export type Integration = { id: string; kind: string; name: string; config: { repo?: string; baseUrl?: string; projectKey?: string; issueType?: string; teamId?: string } };
+export type IssueLink = { kind: string; externalId: string; url: string; title: string; createdAt: string };
 export type HealthPeriod = "24h" | "7d" | "14d" | "30d" | "90d";
 export type ReleaseHealth = {
   release: string; project: string; period: HealthPeriod; newIssues: number;
@@ -356,6 +358,13 @@ export const api = {
   saveMetricAlert: (org: string, b: Omit<MetricAlert, "id" | "state" | "lastValue" | "lastChecked" | "changedAt">, id?: string) =>
     request<MetricAlert>(id ? "PUT" : "POST", `/organizations/${org}/alerts/metric${id ? `/${id}` : ""}`, b),
   deleteMetricAlert: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/alerts/metric/${id}`),
+  integrations: (org: string) => request<Integration[]>("GET", `/organizations/${org}/integrations`),
+  createIntegration: (org: string, b: { kind: string; name: string; token: string; config: Record<string, string> }) =>
+    request<Integration>("POST", `/organizations/${org}/integrations`, b),
+  deleteIntegration: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/integrations/${id}`),
+  issueLinks: (org: string, id: number) => request<IssueLink[]>("GET", `/organizations/${org}/issues/${id}/links`),
+  createIssueLink: (org: string, id: number, b: { integrationId?: string; url?: string; title?: string }) =>
+    request<IssueLink>("POST", `/organizations/${org}/issues/${id}/links`, b),
   channels: (org: string) => request<AlertChannel[]>("GET", `/organizations/${org}/alerts/channels`),
   createChannel: (org: string, b: { kind: string; name: string; url?: string; secret?: string; emails?: string[]; chatId?: string; region?: string }) =>
     request<{ id: string }>("POST", `/organizations/${org}/alerts/channels`, b),
