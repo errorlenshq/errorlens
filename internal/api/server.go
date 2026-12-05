@@ -237,6 +237,8 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/replays/{replayID}/errors", s.replayErrors)
 				r.Get("/metrics/query", s.queryMetric)
 				r.Get("/stats", s.stats)
+				r.Get("/notifications", s.getNotificationSettings)
+				r.Put("/notifications", s.saveNotificationSettings)
 				r.Post("/explore", s.explore)
 				r.Get("/dashboards", s.listDashboards)
 				r.Get("/dashboards/{dashboardID}", s.getDashboard)

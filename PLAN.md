@@ -456,7 +456,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] Alert destinations: PagerDuty, Opsgenie (trigger and resolve), Microsoft Teams, Telegram.
 - [x] Integrations: GitHub and GitLab (repositories, suspect commits, create issue, stack links), Jira,
   Linear (create and link issues; API tokens, encrypted).
-- [ ] Per-user notification settings.
+- [x] Per-user notification settings (assigned, comments, regressions by email).
 - [ ] Data forwarding (webhook, S3, Splunk-compatible HEC).
 
 ### 16.6 Organization and access

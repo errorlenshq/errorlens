@@ -124,6 +124,7 @@ export type MetricAlert = {
 };
 export type Integration = { id: string; kind: string; name: string; config: { repo?: string; baseUrl?: string; projectKey?: string; issueType?: string; teamId?: string } };
 export type IssueLink = { kind: string; externalId: string; url: string; title: string; createdAt: string };
+export type NotificationSettings = { assigned: boolean; comments: boolean; regressions: boolean };
 export type HealthPeriod = "24h" | "7d" | "14d" | "30d" | "90d";
 export type ReleaseHealth = {
   release: string; project: string; period: HealthPeriod; newIssues: number;
@@ -365,6 +366,8 @@ export const api = {
   issueLinks: (org: string, id: number) => request<IssueLink[]>("GET", `/organizations/${org}/issues/${id}/links`),
   createIssueLink: (org: string, id: number, b: { integrationId?: string; url?: string; title?: string }) =>
     request<IssueLink>("POST", `/organizations/${org}/issues/${id}/links`, b),
+  notificationSettings: (org: string) => request<NotificationSettings>("GET", `/organizations/${org}/notifications`),
+  saveNotificationSettings: (org: string, b: NotificationSettings) => request<NotificationSettings>("PUT", `/organizations/${org}/notifications`, b),
   channels: (org: string) => request<AlertChannel[]>("GET", `/organizations/${org}/alerts/channels`),
   createChannel: (org: string, b: { kind: string; name: string; url?: string; secret?: string; emails?: string[]; chatId?: string; region?: string }) =>
     request<{ id: string }>("POST", `/organizations/${org}/alerts/channels`, b),

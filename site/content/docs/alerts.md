@@ -120,3 +120,7 @@ Besides email, Slack, Discord and signed webhooks, alerts can go to:
 - **PagerDuty**: an Events API v2 integration key. Metric alerts and monitors resolve the incident when they recover.
 - **Opsgenie**: an API integration key (US or EU region). Recoveries close the alert.
 - **Telegram**: a bot token from @BotFather and the chat id of a group or channel the bot was added to.
+
+## Emails about your issues
+
+Besides alert rules, everyone gets an email when an issue is assigned to them, when someone else comments on an issue assigned to them, and when one of their issues comes back after being resolved. Each person turns these on or off under **Your account → Notifications**, per organization. They need [email](/docs/email/) to be configured on the server.

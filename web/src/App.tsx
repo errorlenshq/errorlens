@@ -226,7 +226,7 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
   } else if (section === "projects") {
     page = <ProjectsPage org={org} />;
   } else if (section === "account") {
-    page = <AccountPage user={session.user} canCreateOrg={session.user.isSuperuser || session.signupEnabled} onChanged={onLogout} />;
+    page = <AccountPage user={session.user} canCreateOrg={session.user.isSuperuser || session.signupEnabled} onChanged={onLogout} org={org.slug} />;
   } else if (section === "admin" && session.user.isSuperuser) {
     page = <AdminPage />;
   } else if (section === "performance") {

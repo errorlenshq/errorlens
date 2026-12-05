@@ -597,3 +597,4 @@ a.button { display: inline-block; padding: 6px 12px; border-radius: 6px; border:
 a.button.small { padding: 3px 8px; font-size: 13px; }
 a.button:hover { background: var(--bg); }
 .metric-alert-form { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.stack-col { display: flex; flex-direction: column; gap: 6px; }

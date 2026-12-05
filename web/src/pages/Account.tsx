@@ -1,13 +1,14 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api, Session, User } from "../api";
+import { api, NotificationSettings, Session, User } from "../api";
 import { timeAgo } from "../ui";
 import { goToOrg } from "../router";
 
-export function AccountPage({ user, canCreateOrg, onChanged }: { user: User; canCreateOrg: boolean; onChanged: () => void }) {
+export function AccountPage({ user, canCreateOrg, onChanged, org }: { user: User; canCreateOrg: boolean; onChanged: () => void; org?: string }) {
   return (
     <>
       <div className="page-head"><h1>Your account</h1></div>
       <p className="muted">{user.email}</p>
+      {org && <NotificationsSection org={org} />}
       <PasswordSection />
       <MFASection />
       <SessionsSection />
@@ -152,6 +153,32 @@ function SessionsSection() {
       </ul>
       {others > 0 && <button className="ghost" onClick={() => act(api.revokeOtherSessions)}>Sign out of {others} other session{others === 1 ? "" : "s"}</button>}
       {error && <p className="error">{error}</p>}
+    </section>
+  );
+}
+
+function NotificationsSection({ org }: { org: string }) {
+  const [st, setSt] = useState<NotificationSettings | null>(null);
+  const [msg, setMsg] = useState("");
+  useEffect(() => { api.notificationSettings(org).then(setSt).catch(() => {}); }, [org]);
+  if (!st) return null;
+  const save = async (next: NotificationSettings) => {
+    setSt(next); setMsg("");
+    try { setSt(await api.saveNotificationSettings(org, next)); setMsg("Saved."); } catch (e) { setMsg((e as Error).message); }
+  };
+  const row = (k: keyof NotificationSettings, label: string) => (
+    <label className="inline"><input type="checkbox" checked={st[k]} onChange={(e) => save({ ...st, [k]: e.target.checked })} /> {label}</label>
+  );
+  return (
+    <section className="card">
+      <h2>Notifications</h2>
+      <p className="muted small">Emails about your issues in {org} (alert rules are set up separately, under Alerts).</p>
+      <div className="stack-col">
+        {row("assigned", "An issue is assigned to me")}
+        {row("comments", "Someone comments on an issue assigned to me")}
+        {row("regressions", "An issue assigned to me comes back after being resolved")}
+      </div>
+      {msg && <p className="muted small">{msg}</p>}
     </section>
   );
 }

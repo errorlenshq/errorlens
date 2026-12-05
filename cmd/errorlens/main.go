@@ -349,6 +349,7 @@ func serve(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger, 
 		bg(func(ctx context.Context) { process.RunFlusher(ctx, d, log, time.Second) })
 		bg(func(ctx context.Context) { retention.Run(ctx, d, log) })
 		bg(func(ctx context.Context) { runSchedulers(ctx, d, log, cfg) })
+		bg(func(ctx context.Context) { api.RunWorkflowNotifications(ctx, d, mailer, cfg.OrgURL, log) })
 		log.Info("background worker started")
 	}
 
