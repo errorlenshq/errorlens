@@ -423,7 +423,35 @@ function SecuritySection({ org }: { org: string }) {
       )}
       {saved && <p className="success">{saved}</p>}
       {error && <p className="error">{error}</p>}
+      <h2>Export data</h2>
+      <p className="muted small">A ZIP with one JSON-lines file per kind of record: projects, issues, events, transactions, logs, releases, alerts, members and the rest. Secrets and keys are left out.</p>
+      <a className="button ghost" href={`/api/0/organizations/${org}/export`} download>Download export</a>
+      <DeleteOrg org={org} />
     </section>
+  );
+}
+
+function DeleteOrg({ org }: { org: string }) {
+  const [open, setOpen] = useState(false);
+  const [confirmSlug, setConfirmSlug] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  return (
+    <>
+      <h2>Delete organization</h2>
+      <p className="muted small">Closes the organization for everyone at once, stops its SDK keys and removes all its data within minutes. This can't be undone; download an export first if you need the data.</p>
+      {!open ? <button className="ghost danger" onClick={() => setOpen(true)}>Delete this organization…</button> : (
+        <form onSubmit={async (e) => {
+          e.preventDefault(); setError("");
+          try { await api.deleteOrg(org, confirmSlug, password); location.href = "/"; } catch (err) { setError((err as Error).message); }
+        }}>
+          <label>Type <code>{org}</code> to confirm<input required value={confirmSlug} onChange={(e) => setConfirmSlug(e.target.value)} /></label>
+          <label>Your password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+          <button className="danger-btn" disabled={confirmSlug !== org}>Delete {org} for good</button> <button type="button" className="ghost" onClick={() => setOpen(false)}>Cancel</button>
+        </form>
+      )}
+      {error && <p className="error small">{error}</p>}
+    </>
   );
 }
 

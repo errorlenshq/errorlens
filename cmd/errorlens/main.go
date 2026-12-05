@@ -348,6 +348,7 @@ func serve(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger, 
 			},
 		}).Handle)
 		worker.Handle(forward.JobKind, forwarder.Deliver)
+		worker.Handle(api.OrgPurgeJob, api.PurgeOrg(d))
 		worker.Handle(alert.EvaluateJob, alerts.Evaluate)
 		worker.Handle(alert.DeliverJob, alerts.Deliver)
 		registerExtraJobs(worker, d, log, cfg, mailer)

@@ -150,6 +150,7 @@ func (s *Server) Handler() http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(requireUser)
 			r.Get("/auth/me", s.me)
+			r.Post("/auth/account/close", s.closeAccount)
 			r.Post("/auth/verify-email/resend", s.resendVerification)
 			r.Post("/auth/password", s.changePassword)
 			r.Get("/auth/mfa", s.mfaStatus)
@@ -294,6 +295,8 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/security", s.orgSecurity)
 				r.With(requireRole("owner")).Put("/security", s.updateOrgSecurity)
 				r.With(requireRole("owner")).Post("/scim/token", s.rotateSCIMToken)
+				r.With(requireRole("owner")).Get("/export", s.exportOrg)
+				r.With(requireRole("owner")).Post("/delete", s.deleteOrg)
 				r.With(requireRole("owner")).Delete("/scim/token", s.rotateSCIMToken)
 				r.With(requireRole("owner")).Get("/billing", s.getBilling)
 				r.With(requireRole("owner")).Post("/billing/checkout", s.billingCheckout)

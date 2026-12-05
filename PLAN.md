@@ -462,7 +462,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 ### 16.6 Organization and access
 - [x] Teams (project access per team, enforced by row-level security); org API tokens with roles, scopes and expiry serve as service accounts.
 - [x] SAML 2.0 sign-in (signed assertions, SP-initiated only) and SCIM 2.0 user provisioning per organization (OIDC exists).
-- [ ] Close account / delete organization with export.
+- [x] Close account / delete organization (closed at once, purged in the background) with a full JSON-lines export.
 
 ### 16.7 Beyond (extras)
 - [ ] Opt-in root-cause and fix suggestions with the customer's own model key or a local model; never on

@@ -13,6 +13,7 @@ export function AccountPage({ user, canCreateOrg, onChanged, org }: { user: User
       <MFASection />
       <SessionsSection />
       {canCreateOrg && <NewOrgSection onChanged={onChanged} />}
+      <CloseAccountSection />
     </>
   );
 }
@@ -179,6 +180,30 @@ function NotificationsSection({ org }: { org: string }) {
         {row("regressions", "An issue assigned to me comes back after being resolved")}
       </div>
       {msg && <p className="muted small">{msg}</p>}
+    </section>
+  );
+}
+
+function CloseAccountSection() {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  return (
+    <section className="card">
+      <h2>Close account</h2>
+      <p className="muted small">Deletes your account and signs you out everywhere. Organizations you alone own must be handed to another owner or deleted first.</p>
+      {!open ? <button className="ghost danger" onClick={() => setOpen(true)}>Close my account…</button> : (
+        <form onSubmit={async (e) => {
+          e.preventDefault(); setError("");
+          try { await api.closeAccount(password); location.href = "/"; } catch (err) { setError((err as Error).message); }
+        }}>
+          <label>Password <span className="muted small">(with single sign-on and no password: leave empty right after signing in)</span>
+            <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <button className="danger-btn">Close my account for good</button> <button type="button" className="ghost" onClick={() => setOpen(false)}>Cancel</button>
+        </form>
+      )}
+      {error && <p className="error small">{error}</p>}
     </section>
   );
 }

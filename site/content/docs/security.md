@@ -84,6 +84,14 @@ The audit log can't be edited or deleted, by anyone in the organization or by th
 
 ![The audit log](/screenshots/settings-audit.webp "Who did what, and when")
 
+## Exporting and deleting data
+
+An organization's owner can download everything under **Settings → Security → Export data**: a ZIP with one JSON-lines file per kind of record (projects, issues, events, transactions, logs, releases, alerts, members, …). Secrets, keys and password hashes are never included.
+
+**Delete organization** (owner, with your password and the organization's slug typed out) closes it for everyone at once: members lose access, SDK keys stop accepting events within 30 seconds, and every record is removed in the background a few minutes later. An organization with a running subscription has to cancel it first. The audit entry of the deletion is kept.
+
+Anyone can close their own account under **Your account → Close account**. If you're the only owner of an organization, make someone else an owner or delete the organization first, so nobody else's data is left without an owner.
+
 ## Reporting a vulnerability
 
 Please email **security@errorlens.io** with details. Don't open a public GitHub issue for security problems. We acknowledge reports within three business days.
