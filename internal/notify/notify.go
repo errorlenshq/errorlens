@@ -45,6 +45,8 @@ type ChannelConfig struct {
 	URL    string   `json:"url,omitempty"`
 	Secret string   `json:"secret,omitempty"` // webhook HMAC secret
 	Emails []string `json:"emails,omitempty"`
+	ChatID string   `json:"chatId,omitempty"` // telegram
+	Region string   `json:"region,omitempty"` // opsgenie: "" or "eu"
 }
 
 // Sender delivers messages.
@@ -80,6 +82,20 @@ func (s *Sender) Send(ctx context.Context, ch Channel, m Message) error {
 		return post(ctx, s.HTTP, ch.Config.URL, "application/json", body, nil)
 	case "email":
 		return s.email(ctx, ch.Config.Emails, m)
+	case "teams":
+		return post(ctx, s.HTTP, ch.Config.URL, "application/json", teamsCard(m), nil)
+	case "pagerduty":
+		return s.pagerDuty(ctx, ch.Config.Secret, m)
+	case "opsgenie":
+		return s.opsgenie(ctx, ch.Config, m)
+	case "telegram":
+		text := fmt.Sprintf("%s · %s\n%s\n%s · %s\n%s", m.Reason, m.Project, clip(m.Title, 300), clip(m.Culprit, 200), m.Level, m.URL)
+		body, _ := json.Marshal(map[string]any{"chat_id": ch.Config.ChatID, "text": clip(text, 3500), "disable_web_page_preview": true})
+		err := post(ctx, s.HTTP, "https://api.telegram.org/bot"+ch.Config.Secret+"/sendMessage", "application/json", body, nil)
+		if err != nil && ch.Config.Secret != "" { // the token is part of the URL: keep it out of the recorded error
+			return errors.New(strings.ReplaceAll(err.Error(), ch.Config.Secret, "<token>"))
+		}
+		return err
 	}
 	return fmt.Errorf("unknown channel kind %q", ch.Kind)
 }
@@ -112,4 +128,69 @@ func plural(n int64, word string) string {
 		return "1 " + word
 	}
 	return fmt.Sprintf("%d %ss", n, word)
+}
+
+// resolves reports whether m says a problem is over (a monitor or metric alert recovered).
+func resolves(m Message) bool {
+	r := strings.ToLower(m.Reason)
+	return strings.Contains(r, "resolved") || strings.Contains(r, "recovered")
+}
+
+// dedupKey ties a problem's trigger and resolve together: the same rule and link.
+func dedupKey(m Message) string {
+	h := sha256.Sum256([]byte(m.Org + "\x00" + m.RuleName + "\x00" + m.URL + "\x00" + m.Title))
+	return hex.EncodeToString(h[:16])
+}
+
+func teamsCard(m Message) []byte {
+	card := map[string]any{
+		"type": "AdaptiveCard", "version": "1.4", "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+		"body": []any{
+			map[string]any{"type": "TextBlock", "text": m.Reason + " · " + m.Project, "weight": "Bolder", "wrap": true},
+			map[string]any{"type": "TextBlock", "text": clip(m.Title, 300), "wrap": true},
+			map[string]any{"type": "TextBlock", "text": clip(m.Culprit, 200) + " · " + m.Level, "isSubtle": true, "wrap": true},
+		},
+		"actions": []any{map[string]any{"type": "Action.OpenUrl", "title": "Open in ErrorLens", "url": m.URL}},
+	}
+	body, _ := json.Marshal(map[string]any{"type": "message", "attachments": []any{
+		map[string]any{"contentType": "application/vnd.microsoft.card.adaptive", "content": card},
+	}})
+	return body
+}
+
+func (s *Sender) pagerDuty(ctx context.Context, routingKey string, m Message) error {
+	action := "trigger"
+	if resolves(m) {
+		action = "resolve"
+	}
+	severity := map[string]string{"fatal": "critical", "error": "error", "warning": "warning"}[m.Level]
+	if severity == "" {
+		severity = "info"
+	}
+	body, _ := json.Marshal(map[string]any{
+		"routing_key": routingKey, "event_action": action, "dedup_key": dedupKey(m),
+		"payload": map[string]any{"summary": clip(m.Reason+": "+m.Title, 1000), "source": "ErrorLens · " + m.Project, "severity": severity,
+			"custom_details": map[string]any{"culprit": m.Culprit, "events": m.Count, "rule": m.RuleName}},
+		"links": []any{map[string]any{"href": m.URL, "text": "Open in ErrorLens"}},
+	})
+	return post(ctx, s.HTTP, "https://events.pagerduty.com/v2/enqueue", "application/json", body, nil)
+}
+
+func (s *Sender) opsgenie(ctx context.Context, cfg ChannelConfig, m Message) error {
+	base := "https://api.opsgenie.com"
+	if cfg.Region == "eu" {
+		base = "https://api.eu.opsgenie.com"
+	}
+	headers := map[string]string{"Authorization": "GenieKey " + cfg.Secret}
+	alias := dedupKey(m)
+	if resolves(m) {
+		return post(ctx, s.HTTP, base+"/v2/alerts/"+alias+"/close?identifierType=alias", "application/json", []byte(`{"source":"ErrorLens"}`), headers)
+	}
+	priority := map[string]string{"fatal": "P1", "error": "P2", "warning": "P3"}[m.Level]
+	if priority == "" {
+		priority = "P4"
+	}
+	body, _ := json.Marshal(map[string]any{"message": clip(m.Reason+": "+m.Title, 130), "alias": alias, "description": clip(m.Culprit+"\n"+m.URL, 15000),
+		"source": "ErrorLens", "priority": priority, "tags": []string{"errorlens", m.Project}, "details": map[string]string{"url": m.URL, "rule": m.RuleName}})
+	return post(ctx, s.HTTP, base+"/v2/alerts", "application/json", body, headers)
 }

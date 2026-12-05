@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/mail"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,8 @@ type channelRequest struct {
 	URL     string   `json:"url"`
 	Secret  string   `json:"secret"`
 	Emails  []string `json:"emails"`
+	ChatID  string   `json:"chatId"`
+	Region  string   `json:"region"`
 	Enabled *bool    `json:"enabled"`
 }
 
@@ -61,9 +64,17 @@ func (s *Server) listChannels(w http.ResponseWriter, r *http.Request) {
 			if err := rows.Scan(&c.ID, &c.Kind, &c.Name, &cfg, &c.Enabled, &c.CreatedAt); err != nil {
 				return err
 			}
-			if c.Kind == "email" {
+			switch c.Kind {
+			case "email":
 				c.Target = strings.Join(cfg.Emails, ", ")
-			} else {
+			case "telegram":
+				c.Target = "chat " + cfg.ChatID
+			case "pagerduty", "opsgenie":
+				c.Target = "key …" + cfg.Secret[max(0, len(cfg.Secret)-4):]
+				if cfg.Region != "" {
+					c.Target += " (" + cfg.Region + ")"
+				}
+			default:
 				c.Target = maskURL(cfg.URL)
 			}
 			c.HasSecret = cfg.Secret != ""
@@ -84,6 +95,32 @@ func validateChannel(req *channelRequest) (notify.ChannelConfig, string) {
 		return notify.ChannelConfig{}, "name is required (max 100 characters)"
 	}
 	switch req.Kind {
+	case "teams":
+		if err := notify.ValidateURL(req.URL); err != nil || !strings.HasPrefix(req.URL, "https://") {
+			return notify.ChannelConfig{}, "url must be the https:// address of a Teams workflow or incoming webhook"
+		}
+		return notify.ChannelConfig{URL: req.URL}, ""
+	case "pagerduty":
+		if !keyPattern.MatchString(req.Secret) {
+			return notify.ChannelConfig{}, "the PagerDuty integration (routing) key is required"
+		}
+		return notify.ChannelConfig{Secret: req.Secret}, ""
+	case "opsgenie":
+		if !keyPattern.MatchString(req.Secret) {
+			return notify.ChannelConfig{}, "an Opsgenie API key is required"
+		}
+		if req.Region != "" && req.Region != "eu" {
+			return notify.ChannelConfig{}, "region must be empty or eu"
+		}
+		return notify.ChannelConfig{Secret: req.Secret, Region: req.Region}, ""
+	case "telegram":
+		if !telegramToken.MatchString(req.Secret) {
+			return notify.ChannelConfig{}, "a bot token from @BotFather is required (123456:ABC…)"
+		}
+		if !telegramChat.MatchString(req.ChatID) {
+			return notify.ChannelConfig{}, "chat id must be a number or @channelname"
+		}
+		return notify.ChannelConfig{Secret: req.Secret, ChatID: req.ChatID}, ""
 	case "webhook", "slack", "discord":
 		if err := notify.ValidateURL(req.URL); err != nil {
 			return notify.ChannelConfig{}, "url " + err.Error()
@@ -109,8 +146,14 @@ func validateChannel(req *channelRequest) (notify.ChannelConfig, string) {
 		}
 		return notify.ChannelConfig{Emails: emails}, ""
 	}
-	return notify.ChannelConfig{}, "kind must be email, slack, discord or webhook"
+	return notify.ChannelConfig{}, "kind must be email, slack, discord, teams, pagerduty, opsgenie, telegram or webhook"
 }
+
+var (
+	keyPattern    = regexp.MustCompile(`^[A-Za-z0-9-]{20,64}$`)
+	telegramToken = regexp.MustCompile(`^[0-9]{5,15}:[A-Za-z0-9_-]{30,50}$`)
+	telegramChat  = regexp.MustCompile(`^(-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$`)
+)
 
 func (s *Server) createChannel(w http.ResponseWriter, r *http.Request) {
 	var req channelRequest
@@ -166,6 +209,10 @@ func (s *Server) updateChannel(w http.ResponseWriter, r *http.Request) {
 		if kind == "email" && len(req.Emails) == 0 {
 			req.Emails = old.Emails
 		}
+		if req.ChatID == "" {
+			req.ChatID = old.ChatID
+		}
+
 		cfg, msg := validateChannel(&req)
 		if msg != "" {
 			return &httpError{http.StatusBadRequest, msg}

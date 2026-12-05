@@ -453,8 +453,9 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 
 ### 16.5 Alerts and integrations
 - [x] Metric alerts (error counts, p95, failure rate, crash-free rate, custom metrics) with warning/critical thresholds.
+- [x] Alert destinations: PagerDuty, Opsgenie (trigger and resolve), Microsoft Teams, Telegram.
 - [ ] Integrations: GitHub and GitLab (repositories, suspect commits, create issue, stack links), Jira,
-  Linear, PagerDuty, Opsgenie, Microsoft Teams, Telegram; per-user notification settings.
+  Linear; per-user notification settings.
 - [ ] Data forwarding (webhook, S3, Splunk-compatible HEC).
 
 ### 16.6 Organization and access

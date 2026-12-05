@@ -111,3 +111,12 @@ Issue rules fire on single issues. **Metric alerts** watch a number instead, che
 - the crash-free session rate from [release health](/docs/release-health/), per project and environment.
 
 Pick the window (5 minutes to a day), **above** or **below**, an optional warning threshold and a critical one. You are notified when the state changes (ok → warning → critical) and again when it recovers. When there is nothing to measure (no transactions for a percentile, no sessions for a crash-free rate) the alert keeps its state instead of firing.
+
+## More destinations
+
+Besides email, Slack, Discord and signed webhooks, alerts can go to:
+
+- **Microsoft Teams**: the URL of a Teams workflow ("Post to a channel when a webhook request is received") or an incoming webhook.
+- **PagerDuty**: an Events API v2 integration key. Metric alerts and monitors resolve the incident when they recover.
+- **Opsgenie**: an API integration key (US or EU region). Recoveries close the alert.
+- **Telegram**: a bot token from @BotFather and the chat id of a group or channel the bot was added to.

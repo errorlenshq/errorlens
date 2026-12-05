@@ -81,7 +81,7 @@ export type ProjectSettings = {
   storeReplays: boolean;
   detectPerformanceIssues: boolean;
 };
-export type AlertChannel = { id: string; kind: "email" | "slack" | "discord" | "webhook"; name: string; target: string; hasSecret: boolean; enabled: boolean; createdAt: string };
+export type AlertChannel = { id: string; kind: string; name: string; target: string; hasSecret: boolean; enabled: boolean; createdAt: string };
 export type AlertRule = {
   id: string; name: string; project: string | null; trigger: "new_issue" | "regression" | "frequency";
   threshold: number; windowMinutes: number; minLevel: string; environment: string; channelIds: string[];
@@ -357,7 +357,7 @@ export const api = {
     request<MetricAlert>(id ? "PUT" : "POST", `/organizations/${org}/alerts/metric${id ? `/${id}` : ""}`, b),
   deleteMetricAlert: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/alerts/metric/${id}`),
   channels: (org: string) => request<AlertChannel[]>("GET", `/organizations/${org}/alerts/channels`),
-  createChannel: (org: string, b: { kind: string; name: string; url?: string; secret?: string; emails?: string[] }) =>
+  createChannel: (org: string, b: { kind: string; name: string; url?: string; secret?: string; emails?: string[]; chatId?: string; region?: string }) =>
     request<{ id: string }>("POST", `/organizations/${org}/alerts/channels`, b),
   deleteChannel: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/alerts/channels/${id}`),
   testChannel: (org: string, id: string) => request<{ ok: boolean }>("POST", `/organizations/${org}/alerts/channels/${id}/test`, {}),

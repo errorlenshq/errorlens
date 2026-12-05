@@ -109,30 +109,52 @@ function ChannelForm({ org, onSaved }: { org: string; onSaved: () => void }) {
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
   const [secret, setSecret] = useState("");
+  const [region, setRegion] = useState("");
   const [error, setError] = useState("");
+  const keyOnly = kind === "pagerduty" || kind === "opsgenie";
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
     try {
-      await api.createChannel(org, kind === "email"
-        ? { kind, name, emails: target.split(/[,\s]+/).filter(Boolean) }
+      await api.createChannel(org, kind === "email" ? { kind, name, emails: target.split(/[,\s]+/).filter(Boolean) }
+        : kind === "telegram" ? { kind, name, secret, chatId: target }
+        : keyOnly ? { kind, name, secret, region: kind === "opsgenie" ? region : undefined }
         : { kind, name, url: target, secret: kind === "webhook" ? secret : undefined });
       setName(""); setTarget(""); setSecret("");
       onSaved();
     } catch (err) { setError((err as Error).message); }
   };
+  const placeholder: Record<string, string> = {
+    email: "ops@example.com, dev@example.com", slack: "Slack incoming webhook URL", discord: "Discord webhook URL",
+    teams: "Teams workflow or incoming webhook URL", telegram: "Chat id, e.g. -1001234567890 or @mychannel", webhook: "https://example.com/hooks/errorlens",
+  };
   return (
-    <form className="row subform" onSubmit={submit}>
+    <form className="row subform wrap" onSubmit={submit}>
       <select aria-label="Destination type" value={kind} onChange={(e) => setKind(e.target.value)}>
         <option value="slack">Slack</option>
+        <option value="teams">Microsoft Teams</option>
         <option value="discord">Discord</option>
+        <option value="pagerduty">PagerDuty</option>
+        <option value="opsgenie">Opsgenie</option>
+        <option value="telegram">Telegram</option>
         <option value="webhook">Webhook</option>
         <option value="email">Email</option>
       </select>
       <input aria-label="Name" placeholder="Name, e.g. #oncall" required value={name} onChange={(e) => setName(e.target.value)} />
-      <input aria-label={kind === "email" ? "Email addresses" : "URL"} required value={target} onChange={(e) => setTarget(e.target.value)}
-        placeholder={kind === "email" ? "ops@example.com, dev@example.com" : kind === "slack" ? "Slack incoming webhook URL" : kind === "discord" ? "Discord webhook URL" : "https://example.com/hooks/errorlens"} />
+      {!keyOnly && (
+        <input aria-label={kind === "email" ? "Email addresses" : kind === "telegram" ? "Chat id" : "URL"} required value={target}
+          onChange={(e) => setTarget(e.target.value)} placeholder={placeholder[kind]} />
+      )}
       {kind === "webhook" && <input aria-label="Signing secret" placeholder="Signing secret (optional)" value={secret} onChange={(e) => setSecret(e.target.value)} />}
+      {(keyOnly || kind === "telegram") && (
+        <input aria-label="Key" type="password" autoComplete="off" required value={secret} onChange={(e) => setSecret(e.target.value)}
+          placeholder={kind === "pagerduty" ? "Events API v2 integration key" : kind === "opsgenie" ? "Opsgenie API integration key" : "Bot token from @BotFather"} />
+      )}
+      {kind === "opsgenie" && (
+        <select aria-label="Region" value={region} onChange={(e) => setRegion(e.target.value)}>
+          <option value="">US</option><option value="eu">EU</option>
+        </select>
+      )}
       <button>Add destination</button>
       {error && <p className="error">{error}</p>}
     </form>
