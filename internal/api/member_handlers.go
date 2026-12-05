@@ -339,7 +339,7 @@ func (s *Server) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	if userFrom(ctx) == nil {
 		if err := s.startSession(w, r, userID); err != nil {
-			s.internalError(w, r, err)
+			s.sessionFailed(w, r, err)
 			return
 		}
 	}

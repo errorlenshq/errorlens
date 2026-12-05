@@ -59,7 +59,7 @@ func (s *Server) loadSession(next http.Handler) http.Handler {
 			err := tx.QueryRow(r.Context(), `
 				SELECT u.id, u.email, u.name, u.is_superuser, u.email_verified_at IS NOT NULL, u.totp_secret IS NOT NULL, s.last_seen_at
 				FROM sessions s JOIN users u ON u.id = s.user_id
-				WHERE s.token_hash = $1 AND s.expires_at > now()`, hash,
+				WHERE s.token_hash = $1 AND s.expires_at > now() AND u.disabled_at IS NULL`, hash,
 			).Scan(&u.ID, &u.Email, &u.Name, &u.IsSuperuser, &u.EmailVerified, &u.MFAEnabled, &lastSeen)
 			if err != nil {
 				return err
@@ -195,7 +195,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.startSession(w, r, userID); err != nil {
-		s.internalError(w, r, err)
+		s.sessionFailed(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
@@ -261,7 +261,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.startSession(w, r, userID); err != nil {
-		s.internalError(w, r, err)
+		s.sessionFailed(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -279,10 +279,15 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID uui
 	}
 	ctx := r.Context()
 	err = s.db.System(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx,
-			`INSERT INTO sessions (token_hash, user_id, expires_at, ip, user_agent) VALUES ($1, $2, $3, $4, $5)`,
-			hash, userID, expires, clientIP(r), ua); err != nil {
+		tag, err := tx.Exec(ctx,
+			`INSERT INTO sessions (token_hash, user_id, expires_at, ip, user_agent)
+			 SELECT $1, $2, $3, $4, $5 FROM users WHERE id = $2 AND disabled_at IS NULL`,
+			hash, userID, expires, clientIP(r), ua)
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errAccountDisabled
 		}
 		// Opportunistic cleanup of expired sessions.
 		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND expires_at < now()`, userID); err != nil {
@@ -406,7 +411,7 @@ func (s *Server) tokenSession(w http.ResponseWriter, r *http.Request, next http.
 			UPDATE api_tokens t SET last_used_at = now()
 			FROM memberships m JOIN users u ON u.id = m.user_id
 			WHERE t.token_hash = $1 AND m.org_id = t.org_id AND m.user_id = t.created_by
-			  AND (t.expires_at IS NULL OR t.expires_at > now())
+			  AND (t.expires_at IS NULL OR t.expires_at > now()) AND u.disabled_at IS NULL
 			RETURNING t.org_id, t.role, t.scopes, m.role, u.id, u.email, u.name`, auth.HashToken(token),
 		).Scan(&t.OrgID, &t.Role, &t.Scopes, &memberRole, &u.ID, &u.Email, &u.Name)
 	})
@@ -427,4 +432,16 @@ func (s *Server) tokenSession(w http.ResponseWriter, r *http.Request, next http.
 	ctx := context.WithValue(r.Context(), userKey, &u)
 	ctx = context.WithValue(ctx, tokenKey, &t)
 	next.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// errAccountDisabled: an instance administrator disabled the account, so it can't sign in.
+var errAccountDisabled = &httpError{http.StatusForbidden, "this account is disabled; contact the server administrator"}
+
+// sessionFailed answers a failed startSession.
+func (s *Server) sessionFailed(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, errAccountDisabled) {
+		writeError(w, http.StatusForbidden, errAccountDisabled.msg)
+		return
+	}
+	s.internalError(w, r, err)
 }

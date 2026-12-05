@@ -229,7 +229,7 @@ function Shell({ session, onLogout }: { session: Session; onLogout: () => void }
   } else if (section === "account") {
     page = <AccountPage user={session.user} canCreateOrg={session.user.isSuperuser || session.signupEnabled} onChanged={onLogout} org={org.slug} />;
   } else if (section === "admin" && session.user.isSuperuser) {
-    page = <AdminPage />;
+    page = <AdminPage me={session.user.id} />;
   } else if (section === "performance") {
     page = <><PerformancePage org={org.slug} search={pageSearch} /><SLOsSection org={org.slug} canEdit={org.role !== "viewer"} /></>;
   } else if (section === "traces" && rest[1]) {

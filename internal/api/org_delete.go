@@ -163,35 +163,7 @@ func (s *Server) deleteOrg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.db.System(ctx, func(tx pgx.Tx) error {
-		var status string
-		if err := tx.QueryRow(ctx, `SELECT billing_status FROM organizations WHERE id = $1 FOR UPDATE`, o.ID).Scan(&status); err != nil {
-			return err
-		}
-		if status == "active" || status == "trialing" || status == "past_due" {
-			return &httpError{http.StatusConflict, "cancel the subscription under Usage & billing first"}
-		}
-		// Closed at once: nobody can open it, SDK keys stop working, the slug is free again.
-		if _, err := tx.Exec(ctx, `UPDATE organizations SET deleted_at = now(), slug = 'deleted-' || id::text,
-			scim_token_hash = NULL WHERE id = $1`, o.ID); err != nil {
-			return err
-		}
-		for _, q := range []string{
-			`DELETE FROM memberships WHERE org_id = $1`,
-			`DELETE FROM invitations WHERE org_id = $1`,
-			`DELETE FROM api_tokens WHERE org_id = $1`,
-			`UPDATE project_keys SET is_active = false WHERE project_id IN (SELECT id FROM projects WHERE org_id = $1)`,
-		} {
-			if _, err := tx.Exec(ctx, q, o.ID); err != nil {
-				return err
-			}
-		}
-		if err := audit.Record(ctx, tx, audit.Entry{ActorID: u.ID, Action: "org.delete", Target: o.Slug, IP: clientIP(r),
-			Data: map[string]any{"org_id": o.ID, "name": o.Name}}); err != nil {
-			return err
-		}
-		// Two minutes later: SDK keys are cached for 30 seconds by ingestion, and events already queued finish first.
-		_, err := queue.Enqueue(ctx, tx, OrgPurgeJob, map[string]uuid.UUID{"org": o.ID}, time.Now().Add(2*time.Minute))
-		return err
+		return closeOrg(ctx, tx, o.ID, u.ID, clientIP(r))
 	})
 	s.finish(w, r, err, nil)
 }
@@ -270,31 +242,84 @@ func (s *Server) closeAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.db.System(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT o.name FROM memberships m JOIN organizations o ON o.id = m.org_id
-			WHERE m.user_id = $1 AND m.role = 'owner' AND NOT EXISTS (
-				SELECT 1 FROM memberships m2 WHERE m2.org_id = m.org_id AND m2.role = 'owner' AND m2.user_id <> $1)`, u.ID)
-		if err != nil {
+		if err := removeUser(ctx, tx, u.ID, clientIP(r)); err != nil {
+			if he, ok := err.(*httpError); ok && he.status == http.StatusConflict {
+				return &httpError{http.StatusConflict, "you are the " + he.msg}
+			}
 			return err
 		}
-		sole, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return err
-		}
-		if len(sole) > 0 {
-			return &httpError{http.StatusConflict, "you are the only owner of " + strings.Join(sole, ", ") +
-				": make someone else an owner or delete the organization first"}
-		}
-		if _, err := tx.Exec(ctx, `UPDATE issues SET assignee_id = NULL WHERE assignee_id = $1`, u.ID); err != nil {
-			return err
-		}
-		if err := audit.Record(ctx, tx, audit.Entry{Action: "user.close", Target: u.Email, IP: clientIP(r)}); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, u.ID)
-		return err
+		return nil
 	})
 	if err == nil {
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1})
 	}
 	s.finish(w, r, err, nil)
+}
+
+// closeOrg closes an organization at once and queues the purge of its data. Refused while a subscription runs.
+func closeOrg(ctx context.Context, tx pgx.Tx, orgID, actorID uuid.UUID, ip string) error {
+	var status, slug, name string
+	var deleted bool
+	if err := tx.QueryRow(ctx, `SELECT billing_status, slug, name, deleted_at IS NOT NULL FROM organizations WHERE id = $1 FOR UPDATE`,
+		orgID).Scan(&status, &slug, &name, &deleted); err != nil {
+		return err
+	}
+	if deleted {
+		return &httpError{http.StatusConflict, "this organization is already being deleted"}
+	}
+	if status == "active" || status == "trialing" || status == "past_due" {
+		return &httpError{http.StatusConflict, "cancel the subscription under Usage & billing first"}
+	}
+	// Closed at once: nobody can open it, SDK keys stop working, the slug is free again.
+	if _, err := tx.Exec(ctx, `UPDATE organizations SET deleted_at = now(), slug = 'deleted-' || id::text,
+		scim_token_hash = NULL WHERE id = $1`, orgID); err != nil {
+		return err
+	}
+	for _, q := range []string{
+		`DELETE FROM memberships WHERE org_id = $1`,
+		`DELETE FROM invitations WHERE org_id = $1`,
+		`DELETE FROM api_tokens WHERE org_id = $1`,
+		`UPDATE project_keys SET is_active = false WHERE project_id IN (SELECT id FROM projects WHERE org_id = $1)`,
+	} {
+		if _, err := tx.Exec(ctx, q, orgID); err != nil {
+			return err
+		}
+	}
+	if err := audit.Record(ctx, tx, audit.Entry{ActorID: actorID, Action: "org.delete", Target: slug, IP: ip,
+		Data: map[string]any{"org_id": orgID, "name": name}}); err != nil {
+		return err
+	}
+	// Two minutes later: SDK keys are cached for 30 seconds by ingestion, and events already queued finish first.
+	_, err := queue.Enqueue(ctx, tx, OrgPurgeJob, map[string]uuid.UUID{"org": orgID}, time.Now().Add(2*time.Minute))
+	return err
+}
+
+// removeUser deletes an account. Refused while the user is the only owner of an organization.
+func removeUser(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ip string) error {
+	var email string
+	if err := tx.QueryRow(ctx, `SELECT email FROM users WHERE id = $1 FOR UPDATE`, userID).Scan(&email); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT o.name FROM memberships m JOIN organizations o ON o.id = m.org_id
+		WHERE m.user_id = $1 AND m.role = 'owner' AND NOT EXISTS (
+			SELECT 1 FROM memberships m2 WHERE m2.org_id = m.org_id AND m2.role = 'owner' AND m2.user_id <> $1)`, userID)
+	if err != nil {
+		return err
+	}
+	sole, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if len(sole) > 0 {
+		return &httpError{http.StatusConflict, "only owner of " + strings.Join(sole, ", ") +
+			": make someone else an owner or delete the organization first"}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE issues SET assignee_id = NULL WHERE assignee_id = $1`, userID); err != nil {
+		return err
+	}
+	if err := audit.Record(ctx, tx, audit.Entry{Action: "user.close", Target: email, IP: ip}); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, userID)
+	return err
 }

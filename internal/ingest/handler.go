@@ -658,7 +658,8 @@ func (h *Handler) lookup(ctx context.Context, public string) (*projectKey, error
 			       p.filter_browser_extensions, p.filter_localhost, p.filter_web_crawlers, p.filter_error_messages, p.filter_releases,
 			       k.rate_limit_count, k.rate_limit_window, p.store_attachments, p.store_replays
 			FROM project_keys k JOIN projects p ON p.id = k.project_id
-			WHERE k.public_key = $1 AND k.is_active`, public,
+			WHERE k.public_key = $1 AND k.is_active
+			  AND NOT EXISTS (SELECT 1 FROM organizations o WHERE o.id = p.org_id AND o.suspended_at IS NOT NULL)`, public,
 		).Scan(&k.KeyID, &k.OrgID, &k.ProjectID, &k.ProjectSeq, &k.Scrub.Defaults, &ipMode, &k.Scrub.SensitiveFields, &k.Scrub.SafeFields,
 			&fExt, &fLocal, &fCrawl, &fMsgs, &fRels, &rateCount, &rateWindow, &k.StoreAttachments, &k.StoreReplays)
 	})

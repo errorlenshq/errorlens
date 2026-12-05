@@ -470,3 +470,8 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] Error budgets / SLOs from transactions (availability and latency, burn rates).
 - [x] Public status page from uptime monitors (HTML and JSON, monitored URLs kept private).
 - [ ] Mobile/native: ProGuard and dSYM symbolication, minidumps.
+
+### 16.8 Instance admin panel
+- [x] Overview (counts, 30-day usage, database size, server settings), organizations (detail, plan, suspend,
+  delete), users (disable, sign out, reset 2FA, grant/revoke admin, verify email, delete), custom plans,
+  background jobs (retry/discard failed), server-wide audit log. Every change audited.

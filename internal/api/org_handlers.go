@@ -28,6 +28,7 @@ type Organization struct {
 	Require2FA bool      `json:"require2fa"`
 	// TeamAccess: the organization limits members and viewers to their teams' projects.
 	TeamAccess bool `json:"teamProjectAccess"`
+	suspended  bool
 	// restricted requests only see these projects.
 	restricted bool
 	projects   []uuid.UUID
@@ -56,6 +57,9 @@ func scope(r *http.Request) db.Scope {
 
 // loadOrg resolves {org} for the current user. Row-Level Security limits
 // the lookup to organizations the user belongs to, so non-members get 404.
+// errOrgSuspended is shown when an instance administrator suspended the organization.
+const errOrgSuspended = "this organization is suspended; contact the server administrator"
+
 func (s *Server) loadOrg(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u := userFrom(r.Context())
@@ -63,8 +67,8 @@ func (s *Server) loadOrg(next http.Handler) http.Handler {
 		if t, ok := r.Context().Value(tokenKey).(*tokenAuth); ok {
 			// API token: limited to its own organization, with the token's role.
 			err := s.db.InScope(r.Context(), db.Scope{OrgID: t.OrgID}, func(tx pgx.Tx) error {
-				return tx.QueryRow(r.Context(), `SELECT id, name, slug FROM organizations WHERE id = $1 AND slug = $2`,
-					t.OrgID, chi.URLParam(r, "org")).Scan(&o.ID, &o.Name, &o.Slug)
+				return tx.QueryRow(r.Context(), `SELECT id, name, slug, suspended_at IS NOT NULL FROM organizations WHERE id = $1 AND slug = $2`,
+					t.OrgID, chi.URLParam(r, "org")).Scan(&o.ID, &o.Name, &o.Slug, &o.suspended)
 			})
 			if errors.Is(err, pgx.ErrNoRows) {
 				writeError(w, http.StatusNotFound, "organization not found")
@@ -72,6 +76,10 @@ func (s *Server) loadOrg(next http.Handler) http.Handler {
 			}
 			if err != nil {
 				s.internalError(w, r, err)
+				return
+			}
+			if o.suspended {
+				writeError(w, http.StatusForbidden, errOrgSuspended)
 				return
 			}
 			o.Role = t.Role
@@ -84,11 +92,14 @@ func (s *Server) loadOrg(next http.Handler) http.Handler {
 		}
 		err := s.db.InScope(r.Context(), db.Scope{UserID: u.ID}, func(tx pgx.Tx) error {
 			if err := tx.QueryRow(r.Context(), `
-				SELECT o.id, o.name, o.slug, m.role, o.require_2fa, o.team_project_access
+				SELECT o.id, o.name, o.slug, m.role, o.require_2fa, o.team_project_access, o.suspended_at IS NOT NULL
 				FROM organizations o JOIN memberships m ON m.org_id = o.id AND m.user_id = app_user_id()
 				WHERE o.slug = $1`, chi.URLParam(r, "org"),
-			).Scan(&o.ID, &o.Name, &o.Slug, &o.Role, &o.Require2FA, &o.TeamAccess); err != nil {
+			).Scan(&o.ID, &o.Name, &o.Slug, &o.Role, &o.Require2FA, &o.TeamAccess, &o.suspended); err != nil {
 				return err
+			}
+			if o.suspended {
+				return nil
 			}
 			if !o.TeamAccess || o.Role == "owner" || o.Role == "admin" {
 				return nil
@@ -107,6 +118,10 @@ func (s *Server) loadOrg(next http.Handler) http.Handler {
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "organization not found")
+			return
+		}
+		if o.suspended {
+			writeJSON(w, http.StatusForbidden, map[string]string{"code": "org_suspended", "error": errOrgSuspended})
 			return
 		}
 		if err != nil {

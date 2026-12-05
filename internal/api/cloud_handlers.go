@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -199,30 +201,41 @@ func requireSuperuser(next http.Handler) http.Handler {
 }
 
 type adminOrg struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	Slug      string    `json:"slug"`
-	Plan      string    `json:"plan"`
-	Quota     *int64    `json:"quota"`
-	Status    string    `json:"billingStatus"`
-	Members   int64     `json:"members"`
-	Projects  int64     `json:"projects"`
-	UsedMonth int64     `json:"usedThisMonth"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID        uuid.UUID  `json:"id"`
+	Name      string     `json:"name"`
+	Slug      string     `json:"slug"`
+	Plan      string     `json:"plan"`
+	Quota     *int64     `json:"quota"`
+	Status    string     `json:"billingStatus"`
+	Members   int64      `json:"members"`
+	Projects  int64      `json:"projects"`
+	UsedMonth int64      `json:"usedThisMonth"`
+	CreatedAt time.Time  `json:"createdAt"`
+	Suspended *time.Time `json:"suspendedAt"`
+	Reason    string     `json:"suspendedReason"`
+	Deleted   *time.Time `json:"deletedAt"`
 }
+
+const adminOrgQuery = `
+	SELECT o.id, o.name, o.slug, o.plan, o.monthly_event_quota, o.billing_status,
+	       (SELECT count(*) FROM memberships m WHERE m.org_id = o.id),
+	       (SELECT count(*) FROM projects p WHERE p.org_id = o.id),
+	       COALESCE((SELECT sum(events_accepted) FROM usage_daily u WHERE u.org_id = o.id
+	                 AND u.day >= date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)::bigint,
+	       o.created_at, o.suspended_at, o.suspended_reason, o.deleted_at
+	FROM organizations o`
 
 func (s *Server) adminListOrgs(w http.ResponseWriter, r *http.Request) {
 	var out []adminOrg
 	// Cross-tenant by design: only instance administrators reach this.
 	err := s.db.System(r.Context(), func(tx pgx.Tx) error {
-		rows, err := tx.Query(r.Context(), `
-			SELECT o.id, o.name, o.slug, o.plan, o.monthly_event_quota, o.billing_status,
-			       (SELECT count(*) FROM memberships m WHERE m.org_id = o.id),
-			       (SELECT count(*) FROM projects p WHERE p.org_id = o.id),
-			       COALESCE((SELECT sum(events_accepted) FROM usage_daily u WHERE u.org_id = o.id
-			                 AND u.day >= date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)::bigint,
-			       o.created_at
-			FROM organizations o ORDER BY o.created_at DESC LIMIT 500`)
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		if len(q) > 200 {
+			q = q[:200]
+		}
+		rows, err := tx.Query(r.Context(), adminOrgQuery+`
+			WHERE ($1 = '' OR o.name ILIKE '%' || $1 || '%' OR o.slug ILIKE '%' || $1 || '%')
+			ORDER BY o.deleted_at IS NOT NULL, o.created_at DESC LIMIT 500`, escapeLike(q))
 		if err != nil {
 			return err
 		}
@@ -254,7 +267,12 @@ func (s *Server) adminUpdateOrg(w http.ResponseWriter, r *http.Request) {
 	}
 	// The plan decides the quota: no hand-typed limits, so a plan and its limit can't disagree.
 	var plan *adminPlan
-	for _, p := range s.planCatalog() {
+	plans, err := s.planCatalog(r.Context())
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	for _, p := range plans {
 		if p.ID == req.Plan {
 			plan = &p
 			break
@@ -284,10 +302,12 @@ func (s *Server) adminUpdateOrg(w http.ResponseWriter, r *http.Request) {
 
 // adminPlan is a plan an instance administrator can put an organization on.
 type adminPlan struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Quota *int64 `json:"quota"` // monthly error events; null = no limit
-	Note  string `json:"note"`
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Quota  *int64 `json:"quota"` // monthly error events; null = no limit
+	Note   string `json:"note"`
+	Custom bool   `json:"custom"` // created in the admin panel: can be edited and deleted
+	Orgs   int64  `json:"orgs"`   // organizations on it
 }
 
 // hosted reports whether this server runs the multi-tenant service (public sign-up or organization subdomains).
@@ -297,7 +317,7 @@ func (s *Server) hosted() bool {
 
 // planCatalog lists the plans an administrator can assign. Self-hosted servers have one plan with no limit; the
 // hosted service has Free (the sign-up quota) and the paid plans from billing. Every hosted plan has a limit.
-func (s *Server) planCatalog() []adminPlan {
+func (s *Server) builtinPlans() []adminPlan {
 	if !s.hosted() {
 		return []adminPlan{{ID: "self-hosted", Label: "Self-hosted", Note: "Your own server: no limit."}}
 	}
@@ -309,10 +329,58 @@ func (s *Server) planCatalog() []adminPlan {
 			plans = append(plans, adminPlan{ID: p.ID, Label: p.Label, Quota: &q, Note: "Paid plan, billed through Stripe."})
 		}
 	}
-	// No unlimited plan to choose from: only the server owner's first organization has no limit.
 	return plans
 }
 
-func (s *Server) adminPlans(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"hosted": s.hosted(), "plans": s.planCatalog()})
+// planCatalog lists the plans an administrator can assign: the built-in ones (self-hosted servers have one
+// plan with no limit; the hosted service has Free and the paid plans from billing), then the plans created in
+// the admin panel, each with how many organizations are on it.
+func (s *Server) planCatalog(ctx context.Context) ([]adminPlan, error) {
+	plans := s.builtinPlans()
+	counts := map[string]int64{}
+	err := s.db.System(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT plan, count(*) FROM organizations WHERE deleted_at IS NULL GROUP BY plan`)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id string
+			var n int64
+			if err := rows.Scan(&id, &n); err != nil {
+				rows.Close()
+				return err
+			}
+			counts[id] = n
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT id, label, monthly_event_quota, note FROM plans ORDER BY created_at`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			p := adminPlan{Custom: true}
+			if err := rows.Scan(&p.ID, &p.Label, &p.Quota, &p.Note); err != nil {
+				return err
+			}
+			plans = append(plans, p)
+		}
+		return rows.Err()
+	})
+	for i := range plans {
+		plans[i].Orgs = counts[plans[i].ID]
+	}
+	return plans, err
+}
+
+func (s *Server) adminPlans(w http.ResponseWriter, r *http.Request) {
+	plans, err := s.planCatalog(r.Context())
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hosted": s.hosted(), "plans": plans})
 }

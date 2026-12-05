@@ -118,7 +118,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		s.sendVerification(ctx, userID, email)
 	}
 	if err := s.startSession(w, r, userID); err != nil {
-		s.internalError(w, r, err)
+		s.sessionFailed(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"organization": org, "emailVerified": verified})
@@ -510,7 +510,7 @@ func (s *Server) loginMFA(w http.ResponseWriter, r *http.Request) {
 		_, _ = s.db.Pool.Exec(ctx, `UPDATE users SET recovery_codes = array_remove(recovery_codes, $2) WHERE id = $1`, userID, usedRecovery)
 	}
 	if err := s.startSession(w, r, userID); err != nil {
-		s.internalError(w, r, err)
+		s.sessionFailed(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
