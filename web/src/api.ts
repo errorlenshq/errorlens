@@ -117,6 +117,11 @@ export type Widget = {
   query?: ExploreQuery; metric?: { name: string; agg?: string; groupBy?: string; project?: string; period?: string };
 };
 export type Dashboard = { id: string; title: string; widgets: Widget[]; updatedAt: string };
+export type MetricAlert = {
+  id: string; name: string; source: "explore" | "metric" | "crash_free"; query: Record<string, unknown>;
+  comparison: "above" | "below"; warning: number | null; critical: number; windowMinutes: number; channelIds: string[]; enabled: boolean;
+  state: "ok" | "warning" | "critical"; lastValue: number | null; lastChecked: string | null; changedAt: string | null;
+};
 export type HealthPeriod = "24h" | "7d" | "14d" | "30d" | "90d";
 export type ReleaseHealth = {
   release: string; project: string; period: HealthPeriod; newIssues: number;
@@ -347,6 +352,10 @@ export const api = {
   setKeyRateLimit: (org: string, p: string, id: string, rateLimit: RateLimit | null) =>
     request<{ ok: boolean }>("PUT", `/organizations/${org}/projects/${p}/keys/${id}`, { rateLimit }),
 
+  metricAlerts: (org: string) => request<MetricAlert[]>("GET", `/organizations/${org}/alerts/metric`),
+  saveMetricAlert: (org: string, b: Omit<MetricAlert, "id" | "state" | "lastValue" | "lastChecked" | "changedAt">, id?: string) =>
+    request<MetricAlert>(id ? "PUT" : "POST", `/organizations/${org}/alerts/metric${id ? `/${id}` : ""}`, b),
+  deleteMetricAlert: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/alerts/metric/${id}`),
   channels: (org: string) => request<AlertChannel[]>("GET", `/organizations/${org}/alerts/channels`),
   createChannel: (org: string, b: { kind: string; name: string; url?: string; secret?: string; emails?: string[] }) =>
     request<{ id: string }>("POST", `/organizations/${org}/alerts/channels`, b),

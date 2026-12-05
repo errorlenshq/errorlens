@@ -596,3 +596,4 @@ tr.selected td { background: color-mix(in srgb, var(--accent) 8%, transparent); 
 a.button { display: inline-block; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); font-weight: 600; color: var(--text); text-decoration: none; }
 a.button.small { padding: 3px 8px; font-size: 13px; }
 a.button:hover { background: var(--bg); }
+.metric-alert-form { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }

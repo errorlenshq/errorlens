@@ -101,3 +101,13 @@ Failed deliveries are retried automatically. On the hosted service, webhooks can
 ## Email
 
 Email alerts come from `alerts@errorlens.io`. Add it to your contacts so they don't land in spam.
+
+## Metric alerts
+
+Issue rules fire on single issues. **Metric alerts** watch a number instead, checked every minute (every five for windows over an hour):
+
+- anything from [Explore](/docs/explore-and-dashboards/): error counts, users affected, transaction p95 or failure rate, span durations, log counts, with a project filter;
+- a [custom metric](/docs/metrics/), with any aggregate (sum, average, p95, last value, …);
+- the crash-free session rate from [release health](/docs/release-health/), per project and environment.
+
+Pick the window (5 minutes to a day), **above** or **below**, an optional warning threshold and a critical one. You are notified when the state changes (ok → warning → critical) and again when it recovers. When there is nothing to measure (no transactions for a percentile, no sessions for a crash-free rate) the alert keeps its state instead of firing.

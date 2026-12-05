@@ -217,6 +217,10 @@ func (s *Server) Handler() http.Handler {
 				r.With(admin).Put("/alerts/rules/{ruleID}", s.saveRule)
 				r.With(admin).Delete("/alerts/rules/{ruleID}", s.deleteRule)
 				r.With(admin).Get("/alerts/history", s.listAlertHistory)
+				r.With(admin).Get("/alerts/metric", s.listMetricAlerts)
+				r.With(admin).Post("/alerts/metric", s.saveMetricAlert)
+				r.With(admin).Put("/alerts/metric/{alertID}", s.saveMetricAlert)
+				r.With(admin).Delete("/alerts/metric/{alertID}", s.deleteMetricAlert)
 
 				r.Get("/logs", s.listLogs)
 				r.Get("/performance", s.listPerformance)

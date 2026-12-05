@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -119,8 +120,7 @@ func parseMetricQuery(r *http.Request) (MetricQuery, string) {
 }
 
 // Run computes the query: up to 10 groups (the largest), each with a value per step and one overall.
-func (mq MetricQuery) Run(r *http.Request, tx pgx.Tx) (unit, typ string, out []MetricSeries, tagKeys []string, err error) {
-	ctx := r.Context()
+func (mq MetricQuery) Run(ctx context.Context, tx pgx.Tx) (unit, typ string, out []MetricSeries, tagKeys []string, err error) {
 	filters, _ := json.Marshal(mq.Filters)
 	group := "''"
 	if mq.GroupBy != "" {
@@ -315,7 +315,7 @@ func (s *Server) queryMetric(w http.ResponseWriter, r *http.Request) {
 	var out response
 	err := s.db.InScope(r.Context(), scope(r), func(tx pgx.Tx) error {
 		var err error
-		out.Unit, out.Type, out.Series, out.TagKeys, err = mq.Run(r, tx)
+		out.Unit, out.Type, out.Series, out.TagKeys, err = mq.Run(r.Context(), tx)
 		return err
 	})
 	if err != nil {

@@ -31,6 +31,8 @@ type Query struct {
 	Filters   []Filter `json:"filters"`
 	Period    string   `json:"period"` // 1h 24h 7d 14d 30d 90d
 	Limit     int      `json:"limit"`  // top groups charted (default 5, at most 10)
+
+	Window time.Duration `json:"-"` // overrides Period (metric alerts)
 }
 
 // Point is one bucket of one group.
@@ -177,6 +179,9 @@ func (q Query) Run(ctx context.Context, tx pgx.Tx, now time.Time) (Result, error
 	}
 	ds := Datasets[q.Dataset]
 	span := periods[q.Period]
+	if q.Window > 0 {
+		span = q.Window
+	}
 	interval := "hour"
 	if span > 48*time.Hour {
 		interval = "day"

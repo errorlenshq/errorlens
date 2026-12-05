@@ -408,9 +408,11 @@ func (s *Server) listAlertHistory(w http.ResponseWriter, r *http.Request) {
 	before := beforeID(r)
 	err := s.db.InScope(r.Context(), scope(r), func(tx pgx.Tx) error {
 		rows, err := tx.Query(r.Context(), `
-			SELECT h.id, ar.name, h.issue_id, i.title, c.name, h.status, h.error, h.created_at
+			SELECT h.id, COALESCE(ar.name, ma.name, 'monitor: ' || mo.name), h.issue_id, i.title, c.name, h.status, h.error, h.created_at
 			FROM alert_history h
 			LEFT JOIN alert_rules ar ON ar.id = h.rule_id
+			LEFT JOIN metric_alerts ma ON ma.id = h.metric_alert_id
+			LEFT JOIN monitors mo ON mo.id = h.monitor_id
 			LEFT JOIN issues i ON i.id = h.issue_id
 			LEFT JOIN alert_channels c ON c.id = h.channel_id
 			WHERE $1 = 0 OR h.id < $1

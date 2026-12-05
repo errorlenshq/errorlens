@@ -26,6 +26,7 @@ func registerExtraJobs(w *queue.Worker, d *db.DB, log *slog.Logger, cfg *config.
 	w.Handle(custommetrics.JobKind, custommetrics.Store(d))
 	w.Handle(monitor.UptimeJob, m.CheckUptime)
 	w.Handle(monitor.NotifyJob, m.Notify(&notify.Sender{HTTP: notify.NewHTTPClient(cfg.AllowPrivateWebhooks), Mail: mailer}))
+	w.Handle(api.MetricAlertNotifyJob, api.MetricAlertNotify(d, &notify.Sender{HTTP: notify.NewHTTPClient(cfg.AllowPrivateWebhooks), Mail: mailer}, cfg.OrgURL, log))
 }
 
 // registerExtraIngest wires cron check-ins into ingestion.
@@ -35,5 +36,6 @@ func registerExtraIngest(s *api.Server, d *db.DB, log *slog.Logger, cfg *config.
 
 // runSchedulers runs periodic jobs until ctx is done.
 func runSchedulers(ctx context.Context, d *db.DB, log *slog.Logger, cfg *config.Config) {
+	go api.RunMetricAlerts(ctx, d, log)
 	monitorService(d, log, cfg).Run(ctx)
 }

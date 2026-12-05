@@ -440,7 +440,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] Performance issues detected from spans: N+1 queries, slow DB queries, consecutive HTTP calls,
   large payloads, render-blocking assets. (Database spans in our own SDKs are SDK work.)
 - [x] Insights views: database queries, outgoing HTTP, caches, queues, LLM/AI calls (tokens, cost, latency). (Cost as reported by the SDK.)
-- [x] Custom metrics (counters, gauges, distributions) with tags, in both SDKs. (Alerting on them comes with metric alerts in 16.5.)
+- [x] Custom metrics (counters, gauges, distributions) with tags, in both SDKs. (Alerting on them: metric alerts, 16.5.)
 - [x] Session replay (rrweb-based, privacy masking on by default) linked from errors.
 - [x] Profiling (sampling profiles from SDKs), flame graphs, linked to slow transactions.
 - [x] Deploy and commit tracking; suspect commits; source-code links from stack frames; "Fixes EL-123" in a commit resolves the issue.
@@ -452,7 +452,7 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] Stats and usage page (accepted/dropped/filtered by category and project, and what SDKs discarded).
 
 ### 16.5 Alerts and integrations
-- [ ] Metric alerts (error rate, p95, crash-free rate, custom metrics) with warning/critical thresholds.
+- [x] Metric alerts (error counts, p95, failure rate, crash-free rate, custom metrics) with warning/critical thresholds.
 - [ ] Integrations: GitHub and GitLab (repositories, suspect commits, create issue, stack links), Jira,
   Linear, PagerDuty, Opsgenie, Microsoft Teams, Telegram; per-user notification settings.
 - [ ] Data forwarding (webhook, S3, Splunk-compatible HEC).
