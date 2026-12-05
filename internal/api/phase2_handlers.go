@@ -158,8 +158,8 @@ func (t *tokenAuth) allows(scope string) bool {
 // common automation writes have their own scopes; every other change needs "admin", so a new write route
 // is admin-only for scoped tokens until it's given a narrower scope here.
 func neededScope(method, path string) string {
-	if method == http.MethodGet || method == http.MethodHead {
-		return "read"
+	if method == http.MethodGet || method == http.MethodHead || (method == http.MethodPost && explorePath.MatchString(path)) {
+		return "read" // an Explore query only reads
 	}
 	switch {
 	case issueWritePath.MatchString(path):
@@ -172,6 +172,7 @@ func neededScope(method, path string) string {
 
 var (
 	issueWritePath   = regexp.MustCompile(`^/api/0/organizations/[^/]+/issues(/merge|/[0-9]+(/comments(/[0-9]+)?|/unmerge)?)?$`)
+	explorePath      = regexp.MustCompile(`^/api/0/organizations/[^/]+/explore$`)
 	releaseFilesPath = regexp.MustCompile(`^/api/0/organizations/[^/]+/projects/[^/]+/releases/[^/]+/(files|commits|deploys)$`)
 )
 

@@ -447,8 +447,8 @@ Each item ships with tests against a real Postgres (0 skipped) and docs.
 - [x] CSP violation reports as events (report-uri and Reporting API), extension noise dropped.
 
 ### 16.4 Explore and dashboards
-- [ ] Explore: query builder over errors, spans, logs and metrics (group by, aggregates, charts).
-- [ ] Dashboards with custom widgets (from Explore queries), shared per organization.
+- [x] Explore: query builder over errors, transactions, spans and logs (group by, aggregates, filters, charts).
+- [x] Dashboards with custom widgets (from Explore queries and custom metrics), shared per organization.
 - [x] Stats and usage page (accepted/dropped/filtered by category and project, and what SDKs discarded).
 
 ### 16.5 Alerts and integrations

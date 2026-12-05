@@ -573,3 +573,26 @@ ul.plain { list-style: none; padding: 0; margin: 0; display: flex; flex-directio
 .commit-list .commit-msg { overflow-wrap: anywhere; }
 .repo-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
 tr.selected td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+
+/* explore and dashboards */
+.explore-builder { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.explore-builder label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.explore-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }
+.explore-filter { display: inline-flex; gap: 4px; align-items: center; }
+.explore-filter input { width: 140px; }
+.widget-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.widget-grid .card { margin: 0; min-width: 0; }
+.widget.wide { grid-column: span 2; }
+.widget-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.widget-head h2 { margin: 0 0 8px; }
+.widget-actions { display: inline-flex; gap: 8px; white-space: nowrap; }
+.big-number { font-size: 40px; font-weight: 600; padding: 16px 0; }
+.hbar { display: inline-block; width: 120px; height: 8px; margin-right: 8px; background: var(--border); border-radius: 4px; vertical-align: middle; overflow: hidden; }
+.hbar > span { display: block; height: 100%; background: var(--accent); }
+.explore-table td.ellipsis { max-width: 420px; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+.legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+@media (max-width: 800px) { .widget-grid { grid-template-columns: 1fr; } .widget.wide { grid-column: auto; } }
+a.button { display: inline-block; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); font-weight: 600; color: var(--text); text-decoration: none; }
+a.button.small { padding: 3px 8px; font-size: 13px; }
+a.button:hover { background: var(--bg); }

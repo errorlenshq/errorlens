@@ -110,6 +110,13 @@ export type StatsData = {
   categories: { key: string; outcome: string; count: number }[];
   projects: { key: string; outcome: string; count: number }[];
 };
+export type ExploreQuery = { dataset: string; aggregate: string; groupBy: string; filters: { field: string; op: "=" | "!=" | "~"; value: string }[]; period: string; limit?: number };
+export type ExploreResult = { interval: "hour" | "day"; series: { t: string; group: string; value: number }[]; table: { group: string; value: number }[]; total: number };
+export type Widget = {
+  title: string; display: "line" | "bar" | "table" | "number"; source: "explore" | "metric"; width: number;
+  query?: ExploreQuery; metric?: { name: string; agg?: string; groupBy?: string; project?: string; period?: string };
+};
+export type Dashboard = { id: string; title: string; widgets: Widget[]; updatedAt: string };
 export type HealthPeriod = "24h" | "7d" | "14d" | "30d" | "90d";
 export type ReleaseHealth = {
   release: string; project: string; period: HealthPeriod; newIssues: number;
@@ -375,6 +382,12 @@ export const api = {
   saveCodeMapping: (org: string, b: Omit<CodeMapping, "id" | "repository">, id?: string) =>
     request<CodeMapping>(id ? "PUT" : "POST", `/organizations/${org}/code-mappings${id ? `/${id}` : ""}`, b),
   deleteCodeMapping: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/code-mappings/${id}`),
+  explore: (org: string, q: ExploreQuery) => request<ExploreResult>("POST", `/organizations/${org}/explore`, q),
+  dashboards: (org: string) => request<Dashboard[]>("GET", `/organizations/${org}/dashboards`),
+  dashboard: (org: string, id: string) => request<Dashboard>("GET", `/organizations/${org}/dashboards/${encodeURIComponent(id)}`),
+  saveDashboard: (org: string, b: { title: string; widgets: Widget[] }, id?: string) =>
+    request<Dashboard>(id ? "PUT" : "POST", `/organizations/${org}/dashboards${id ? `/${encodeURIComponent(id)}` : ""}`, b),
+  deleteDashboard: (org: string, id: string) => request<void>("DELETE", `/organizations/${org}/dashboards/${encodeURIComponent(id)}`),
   stats: (org: string, f: { period?: string; category?: string; project?: string }) =>
     request<StatsData>("GET", `/organizations/${org}/stats${qs(f)}`),
   releases: (org: string, project?: string, offset?: number) =>
